@@ -170,61 +170,193 @@ function Totals({ data }: { data: UsageResponse }) {
   );
 }
 
-/** One bar a day, oldest on the left, split by feature. */
-function DayChart({ data }: { data: UsageResponse }) {
-  const byDay = new Map(data.byDay.map((row) => [row.day, row]));
+/** The UTC days in the period, oldest first, as YYYY-MM-DD. */
+function periodDays(count: number): string[] {
   const today = new Date();
-  const days = Array.from({ length: data.days }, (_, i) => {
-    const d = new Date(
-      Date.UTC(
-        today.getUTCFullYear(),
-        today.getUTCMonth(),
-        today.getUTCDate() - (data.days - 1 - i),
-      ),
-    );
-    return d.toISOString().slice(0, 10);
-  });
-  const max = Math.max(...data.byDay.map((row) => row.costUsd), 0.000001);
+  return Array.from({ length: count }, (_, i) =>
+    new Date(
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - (count - 1 - i)),
+    )
+      .toISOString()
+      .slice(0, 10),
+  );
+}
+
+/** A round top for the cost axis, and the ticks from $0 up to it. */
+export function costTicks(max: number): number[] {
+  const target = (max > 0 ? max : 1) / 4;
+  const power = 10 ** Math.floor(Math.log10(target));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= target) ?? 10 * power;
+  const count = Math.max(1, Math.ceil(max / step - 1e-9));
+  return Array.from({ length: count + 1 }, (_, i) => Number((i * step).toPrecision(6)));
+}
+
+/** A tick label, with as many decimals as the step needs. */
+export function tickMoney(usd: number, step: number): string {
+  const decimals = step >= 1 ? 0 : step >= 0.01 ? 2 : 3;
+  return `$${usd.toFixed(usd === 0 ? 0 : decimals)}`;
+}
+
+const dayLabel = (day: string, options: Intl.DateTimeFormatOptions) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", ...options });
+
+/** One bar a day, oldest on the left, split by feature, on a dollar axis. */
+function DayChart({ data }: { data: UsageResponse }) {
+  const [active, setActive] = useState<number | null>(null);
+  const byDay = new Map(data.byDay.map((row) => [row.day, row]));
+  const days = periodDays(data.days);
+  const ticks = costTicks(Math.max(0, ...data.byDay.map((row) => row.costUsd)));
+  const top = ticks[ticks.length - 1] ?? 1;
+  const step = ticks[1] ?? top;
   const tasks = data.byTask.map((row) => row.task);
+  // About five date labels, always one on today.
+  const every = days.length <= 7 ? 1 : days.length <= 30 ? 7 : 14;
+  const activeDay = active === null ? undefined : days[active];
+  const activeRow = activeDay ? byDay.get(activeDay) : undefined;
+  const axisWidth = <span className="invisible block">{tickMoney(top, step)}</span>;
   return (
     <section className="grid gap-3" aria-labelledby="day-h">
       <h2 id="day-h" className="h2">
         Cost each day
+        <Info text="Days are in UTC. Hover over a day to see the cost of each feature." />
       </h2>
       <div className="grid gap-2">
-        <ol className="flex h-32 items-end gap-px" aria-label="Cost each day">
-          {days.map((day) => {
-            const row = byDay.get(day);
-            const cost = row?.costUsd ?? 0;
-            const split = tasks
-              .filter((task) => (row?.costByTask[task] ?? 0) > 0)
-              .map((task) => `${feature(task).label} ${money(row?.costByTask[task] ?? 0)}`)
-              .join(", ");
-            const title = `${day}: ${money(cost)}${split ? ` (${split})` : ""}`;
-            return (
-              <li
-                key={day}
-                title={title}
-                aria-label={title}
-                className="flex h-full min-w-0 flex-1 flex-col-reverse hover:bg-hover"
+        <div className="flex gap-2 pt-1.5">
+          <div className="relative h-44 shrink-0 font-mono text-[11px] text-faint" aria-hidden>
+            {axisWidth}
+            {ticks.map((tick) => (
+              <span
+                key={tick}
+                className="absolute right-0 translate-y-1/2 leading-none tabular-nums"
+                style={{ bottom: `${(tick / top) * 100}%` }}
               >
-                {tasks.map((task) => {
-                  const part = row?.costByTask[task] ?? 0;
-                  if (part <= 0) return null;
-                  return (
-                    <div
-                      key={task}
-                      style={{ height: `${(part / max) * 100}%`, background: feature(task).color }}
-                    />
-                  );
-                })}
-              </li>
-            );
-          })}
-        </ol>
-        <div className="flex justify-between font-mono text-[11px] text-faint">
-          <span>{days[0]}</span>
-          <span>{days[days.length - 1]}</span>
+                {tickMoney(tick, step)}
+              </span>
+            ))}
+          </div>
+          <div className="relative min-w-0 flex-1">
+            {ticks.map((tick) => (
+              <div
+                key={tick}
+                aria-hidden
+                className={`absolute inset-x-0 border-t ${tick === 0 ? "border-line-2" : "border-dashed border-line"}`}
+                style={{ bottom: `${(tick / top) * 100}%` }}
+              />
+            ))}
+            <ol
+              className="relative flex h-44 items-end gap-px"
+              aria-label="Cost each day"
+              onMouseLeave={() => setActive(null)}
+            >
+              {days.map((day, i) => {
+                const row = byDay.get(day);
+                const cost = row?.costUsd ?? 0;
+                const split = tasks
+                  .filter((task) => (row?.costByTask[task] ?? 0) > 0)
+                  .map((task) => `${feature(task).label} ${money(row?.costByTask[task] ?? 0)}`)
+                  .join(", ");
+                const label = `${day}: ${money(cost)}${split ? ` (${split})` : ""}`;
+                return (
+                  <li
+                    key={day}
+                    aria-label={label}
+                    data-day={day}
+                    // biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows the day's costs to keyboard users.
+                    tabIndex={0}
+                    onMouseEnter={() => setActive(i)}
+                    onFocus={() => setActive(i)}
+                    onBlur={() => setActive(null)}
+                    className={`flex h-full min-w-0 flex-1 flex-col-reverse outline-none ${active === i ? "bg-hover" : ""}`}
+                  >
+                    {tasks.map((task) => {
+                      const part = row?.costByTask[task] ?? 0;
+                      if (part <= 0) return null;
+                      return (
+                        <div
+                          key={task}
+                          style={{
+                            height: `${(part / top) * 100}%`,
+                            background: feature(task).color,
+                          }}
+                        />
+                      );
+                    })}
+                  </li>
+                );
+              })}
+            </ol>
+            {active !== null && activeDay && (
+              <div
+                role="tooltip"
+                className="day-tip"
+                style={
+                  active < days.length / 2
+                    ? { left: `calc(${((active + 1) / days.length) * 100}% + 8px)` }
+                    : { right: `calc(${((days.length - active) / days.length) * 100}% + 8px)` }
+                }
+              >
+                <div className="flex items-baseline justify-between gap-6">
+                  <span className="font-medium text-text">
+                    {dayLabel(activeDay, { weekday: "short", day: "numeric", month: "short" })}
+                  </span>
+                  <span className="font-mono text-[13px] text-text tabular-nums">
+                    {money(activeRow?.costUsd ?? 0)}
+                  </span>
+                </div>
+                {activeRow ? (
+                  <>
+                    {tasks
+                      .filter((task) => (activeRow.costByTask[task] ?? 0) > 0)
+                      .sort(
+                        (a, b) => (activeRow.costByTask[b] ?? 0) - (activeRow.costByTask[a] ?? 0),
+                      )
+                      .map((task) => (
+                        <div key={task} className="flex items-center justify-between gap-6">
+                          <span className="flex items-center gap-1.5 text-muted">
+                            <span
+                              aria-hidden
+                              className="inline-block size-2 rounded-[2px]"
+                              style={{ background: feature(task).color }}
+                            />
+                            {feature(task).label}
+                          </span>
+                          <span className="font-mono text-text tabular-nums">
+                            {money(activeRow.costByTask[task] ?? 0)}
+                          </span>
+                        </div>
+                      ))}
+                    <span className="text-faint">
+                      {activeRow.requests} {activeRow.requests === 1 ? "request" : "requests"}
+                      {activeRow.cached > 0 ? `, ${activeRow.cached} from the cache` : ""}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-faint">No requests</span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="flex gap-2 font-mono text-[11px] text-faint" aria-hidden>
+          <div className="shrink-0">{axisWidth}</div>
+          <div className="relative h-4 min-w-0 flex-1">
+            {days.map((day, i) =>
+              (days.length - 1 - i) % every === 0 ? (
+                <span
+                  key={day}
+                  // Today's label ends at the right edge, so that it is not cut off.
+                  className={`absolute whitespace-nowrap ${i === days.length - 1 ? "" : "-translate-x-1/2"}`}
+                  style={
+                    i === days.length - 1
+                      ? { right: 0 }
+                      : { left: `${((i + 0.5) / days.length) * 100}%` }
+                  }
+                >
+                  {dayLabel(day, { day: "numeric", month: "short" })}
+                </span>
+              ) : null,
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted">
           {tasks.map((task) => (

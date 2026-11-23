@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { UsagePage } from "./UsagePage";
+import { costTicks, tickMoney, UsagePage } from "./UsagePage";
 
 const totals = (costUsd: number, requests = 1, cached = 0) => ({
   requests,
@@ -85,10 +85,36 @@ it("shows the cost by feature and by Change, and the billed amount", async () =>
   const change = page.querySelector("a[href='/changes/chg_1']");
   expect(change?.textContent).toContain("Add billing");
   expect(text).toContain("No Change recorded");
-  const bar = page.querySelector(`li[title^='${today}']`);
-  expect(bar?.getAttribute("title")).toBe(
+  const bar = page.querySelector(`li[data-day='${today}']`);
+  expect(bar?.getAttribute("aria-label")).toBe(
     `${today}: $1.50 (Whole-stack summary and Guide $1.20, Layers $0.30)`,
   );
+});
+
+it("puts the chart on a dollar axis and shows a day's costs on hover", async () => {
+  const page = await render();
+  const axis = page.querySelector("section[aria-labelledby='day-h']")?.textContent ?? "";
+  for (const tick of ["$0", "$0.50", "$1.00", "$1.50"]) expect(axis).toContain(tick);
+  expect(page.querySelectorAll("ol[aria-label='Cost each day'] > li")).toHaveLength(30);
+  const bar = page.querySelector(`li[data-day='${today}']`);
+  act(() => {
+    bar?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  });
+  const tip = page.querySelector("[role='tooltip']");
+  expect(tip?.textContent).toContain("$1.50");
+  expect(tip?.textContent).toContain("Whole-stack summary and Guide$1.20");
+  expect(tip?.textContent).toContain("Layers$0.30");
+  expect(tip?.textContent).toContain("3 requests, 2 from the cache");
+});
+
+it("rounds the axis to a step that fits the highest day", () => {
+  expect(costTicks(1.5)).toEqual([0, 0.5, 1, 1.5]);
+  expect(costTicks(0.62)).toEqual([0, 0.2, 0.4, 0.6, 0.8]);
+  expect(costTicks(0.003)).toEqual([0, 0.001, 0.002, 0.003]);
+  expect(costTicks(0)).toEqual([0, 0.25]);
+  expect(tickMoney(0.5, 0.25)).toBe("$0.50");
+  expect(tickMoney(4, 1)).toBe("$4");
+  expect(tickMoney(0, 1)).toBe("$0");
 });
 
 it("asks again for the period that you select", async () => {

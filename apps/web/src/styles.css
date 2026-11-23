@@ -666,6 +666,21 @@ code,
     left: auto;
     right: -8px;
   }
+  .day-tip {
+    position: absolute;
+    top: 0;
+    z-index: 30;
+    display: grid;
+    gap: 6px;
+    width: max-content;
+    min-width: 200px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--raised);
+    box-shadow: var(--shadow-pop);
+    font-size: 12px;
+    pointer-events: none;
+  }
   .info:hover::after,
   .info:focus-visible::after {
     opacity: 1;

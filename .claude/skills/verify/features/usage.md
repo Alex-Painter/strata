@@ -7,7 +7,7 @@ The Usage page shows what Strata sent to Claude in the last 7, 30 or 90 days, an
 - `nav` is `link "Usage"` in the home sidebar, between Changes and Settings. It opens `/usage`.
 - `period` is the `group "Period"` with `button "7 days"`, `button "30 days"` (pressed by default) and `button "90 days"`.
 - `totals` shows Estimated cost, Requests to Claude and Answers from the cache. With an admin key it adds Billed by Anthropic; when Strata cannot read that amount, an alert starts `Strata cannot read the billed amount.`
-- `chart` is `list "Cost each day"`, one item a day, oldest first. Each item's title is `<day>: $<cost> (<feature> $<cost>, …)`.
+- `chart` is `list "Cost each day"`, one item a day, oldest first, on a dollar axis with gridlines and about five date labels (always today). Each item's `aria-label` is `<day>: $<cost> (<feature> $<cost>, …)`. Hover or focus on an item shows a `tooltip` with the date, the day's total, the cost of each feature and the request count, or `No requests`.
 - `features` is the By feature table: Feature, Model, Requests, Cached, Cost, Share. The Cost cell's title gives the input and output tokens.
 - `changes` is the By Change table. A row links to its Change. `No Change recorded` holds requests from before 2026-11-12 and requests without a Change.
 - `api` is `GET /api/usage?days=7|30|90`. Any other `days` answers 400 `Set days to 7, 30 or 90.`
