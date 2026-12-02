@@ -29,6 +29,10 @@ const Env = z.object({
   /** The id of ANTHROPIC_API_KEY (apikey_...), so the Usage page shows that key's spend, not the organization's. */
   ANTHROPIC_API_KEY_ID: z.string().min(1).optional(),
   STRATA_MODEL: z.string().min(1).optional(),
+  /** "subscription" runs layers and summaries through the local Claude Code on your own Claude plan. Local only. */
+  STRATA_CLAUDE_BACKEND: z.enum(["api", "subscription"]).default("api"),
+  /** The `claude` command for the subscription backend, when it is not on the PATH. */
+  STRATA_CLAUDE_PATH: z.string().min(1).optional(),
   /** One model for one task, in place of STRATA_MODEL and the engine's defaults. */
   STRATA_MODEL_LAYERS: z.string().min(1).optional(),
   STRATA_MODEL_PR_SUMMARY: z.string().min(1).optional(),
@@ -68,6 +72,9 @@ export interface ServerConfig {
   anthropicApiKey: string | null;
   /** Reads the real spend from Anthropic's Admin API. Never sent to the web app. */
   anthropicAdmin: { key: string; apiKeyId: string | null } | null;
+  /** "subscription" only outside production. */
+  claudeBackend: "api" | "subscription";
+  claudeCodePath: string | null;
   model: string | null;
   /** Per task, from STRATA_MODEL_<TASK>. */
   models: Partial<Record<LlmTask, string>>;
@@ -126,6 +133,13 @@ export function loadConfig(
     warnings.push("DEV_ANTHROPIC_BASE_URL is ignored in production.");
   }
 
+  const claudeBackend = production ? "api" : env.STRATA_CLAUDE_BACKEND;
+  if (production && env.STRATA_CLAUDE_BACKEND === "subscription") {
+    warnings.push(
+      "STRATA_CLAUDE_BACKEND=subscription is ignored in production. A Claude plan is for local use only.",
+    );
+  }
+
   let sessionSecret = env.SESSION_SECRET ?? "";
   if (sessionSecret.length < 32) {
     if (production) problems.push("SESSION_SECRET must be at least 32 characters in production.");
@@ -179,6 +193,8 @@ export function loadConfig(
     anthropicAdmin: env.ANTHROPIC_ADMIN_KEY
       ? { key: env.ANTHROPIC_ADMIN_KEY, apiKeyId: env.ANTHROPIC_API_KEY_ID ?? null }
       : null,
+    claudeBackend,
+    claudeCodePath: env.STRATA_CLAUDE_PATH ?? null,
     model: env.STRATA_MODEL ?? null,
     models: taskModels(env),
     webDist: env.WEB_DIST ? path.resolve(env.WEB_DIST) : (defaults.webDist ?? null),

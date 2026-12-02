@@ -35,6 +35,8 @@ export function engineFactory(
         ...(token ? { githubToken: token } : {}),
         ...(config.anthropicApiKey ? { anthropicApiKey: config.anthropicApiKey } : {}),
         ...(config.devAnthropicBaseUrl ? { anthropicBaseUrl: config.devAnthropicBaseUrl } : {}),
+        claudeBackend: config.claudeBackend,
+        ...(config.claudeCodePath ? { claudeCodePath: config.claudeCodePath } : {}),
         ...(config.model ? { model: config.model } : {}),
         models: config.models,
         checkouts: config.checkouts,

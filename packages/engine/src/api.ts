@@ -19,6 +19,7 @@ import type {
   ReviewEvent,
   Stack,
 } from "@strata/core";
+import type { ClaudeCodeAsk } from "./claude-code.js";
 import type { AuthoredPrs } from "./github/authored.js";
 import type { GitHubPort } from "./github/port.js";
 import type { PrStatus } from "./github/pr-status.js";
@@ -65,6 +66,16 @@ export interface EngineConfig {
   anthropicBaseUrl?: string;
   /** Replaces the Anthropic client made from the key; tests pass a fake. */
   anthropicClient?: Anthropic;
+  /**
+   * "subscription" sends the JSON questions (layers, summaries, the why) to the
+   * local Claude Code CLI, on the person's own Claude plan. Ask still uses the
+   * API key. For a local Strata only. Defaults to "api".
+   */
+  claudeBackend?: "api" | "subscription";
+  /** The `claude` command for the subscription backend. Defaults to `claude` on the PATH. */
+  claudeCodePath?: string;
+  /** Replaces the Claude Code runner; tests pass a fake. */
+  claudeCodeAsk?: ClaudeCodeAsk;
   /**
    * Replaces the Anthropic-backed judge of layers for files no rule matched;
    * tests pass a fake. Either way it's only asked for repos whose settings

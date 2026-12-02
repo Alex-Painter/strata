@@ -40,6 +40,10 @@ export const createEngine: CreateEngine = (config) => {
           .join(", ")})`
       : "LLM steps disabled: there is no Anthropic API key",
   );
+  if (runLlm?.claudeCode)
+    config.log?.(
+      `Claude plan backend on: layers and summaries run through the local Claude Code${runLlm.client ? ", with the API key as fallback" : ""}`,
+    );
 
   return {
     discoverStacks(repo, options = {}) {
@@ -134,7 +138,12 @@ export const createEngine: CreateEngine = (config) => {
       const { report } = request;
       const repo = reportRepo(report);
       const settings = await loadRepoSettings(config.dataDir, repo);
-      if (!runLlm) throw new ChatUnavailableError("Strata does not have an Anthropic API key.");
+      if (!runLlm?.client)
+        throw new ChatUnavailableError(
+          runLlm
+            ? "Ask needs an Anthropic API key. The Claude plan backend does not run Ask yet."
+            : "Strata does not have an Anthropic API key.",
+        );
       if (!settings.sendCodeToAnthropic) {
         throw new ChatUnavailableError(
           `The settings of ${repo} do not let Strata send its code to Claude.`,

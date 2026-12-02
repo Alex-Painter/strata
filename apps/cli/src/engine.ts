@@ -28,6 +28,10 @@ export function cliEngine(
     ...(remote ? { gitRemote: (repo: string) => remote.replaceAll("{repo}", repo) } : {}),
     ...(env.ANTHROPIC_API_KEY ? { anthropicApiKey: env.ANTHROPIC_API_KEY } : {}),
     ...(env.DEV_ANTHROPIC_BASE_URL ? { anthropicBaseUrl: env.DEV_ANTHROPIC_BASE_URL } : {}),
+    ...(env.STRATA_CLAUDE_BACKEND === "subscription"
+      ? { claudeBackend: "subscription" as const }
+      : {}),
+    ...(env.STRATA_CLAUDE_PATH ? { claudeCodePath: env.STRATA_CLAUDE_PATH } : {}),
     ...(env.STRATA_MODEL ? { model: env.STRATA_MODEL } : {}),
     models: Object.fromEntries(
       LLM_TASKS.flatMap((task) => {

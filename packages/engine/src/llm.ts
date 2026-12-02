@@ -9,6 +9,7 @@ import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises
 import { join } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { DEFAULT_MODELS, type EngineConfig } from "./api.js";
+import { type ClaudeCodeAsk, createClaudeCodeAsk } from "./claude-code.js";
 
 /** What Strata asks Claude for. Each task is logged apart, so its cost shows. */
 export type LlmTask =
@@ -29,7 +30,14 @@ export const LLM_TASKS: readonly LlmTask[] = [
 ];
 
 export interface LlmSettings {
-  client: Anthropic;
+  /** Null when Strata has no API key and runs on the Claude plan only. */
+  client: Anthropic | null;
+  /**
+   * Set when STRATA_CLAUDE_BACKEND is "subscription": JSON questions go to the
+   * local `claude` on the person's own plan, and fall back to `client` when it fails.
+   */
+  claudeCode?: ClaudeCodeAsk | null;
+  log?: (message: string) => void;
   models: Record<LlmTask, string>;
   /** Called once for each request to Claude, and for each answer read from the cache. */
   recordUsage: (entry: UsageEntry) => void;
@@ -40,9 +48,16 @@ export function createLlm(config: EngineConfig): LlmSettings | null {
   const client =
     config.anthropicClient ??
     (apiKey ? new Anthropic({ apiKey, ...(baseURL ? { baseURL } : {}) }) : null);
-  if (!client) return null;
+  const claudeCode =
+    config.claudeCodeAsk ??
+    (config.claudeBackend === "subscription"
+      ? createClaudeCodeAsk(config.claudeCodePath ? { path: config.claudeCodePath } : {})
+      : null);
+  if (!client && !claudeCode) return null;
   return {
     client,
+    claudeCode,
+    ...(config.log ? { log: config.log } : {}),
     models: modelsOf(config),
     recordUsage: config.recordUsage ?? usageFile(config.dataDir, config.log),
   };
@@ -72,6 +87,8 @@ export interface UsageEntry {
   repo?: string;
   /** The server's Change id, when the request was for one Change. */
   changeId?: string;
+  /** "subscription" when the request ran on the Claude plan through Claude Code; its costUsd is 0. */
+  backend?: "subscription";
 }
 
 /** What one run or chat was for, added to each usage line it writes. */
@@ -204,6 +221,12 @@ export function cachedAsk(llm: LlmSettings, cacheDir: string): AskJson {
       return cached;
     }
 
+    const viaPlan = await askPlan(llm, question, body.model, signal);
+    if (viaPlan) {
+      await writeCached(cacheDir, path, viaPlan);
+      return viaPlan;
+    }
+    if (!llm.client) throw new ClaudeError("Strata does not have an Anthropic API key.");
     const message = await llm.client.messages.create(body, signal ? { signal } : {});
     // Claude bills a request whatever its answer, so it is logged before the checks.
     llm.recordUsage(usageEntry(question.task, message.model ?? body.model, message.usage));
@@ -218,12 +241,57 @@ export function cachedAsk(llm: LlmSettings, cacheDir: string): AskJson {
     } catch {
       throw new ClaudeError("Claude's answer is not valid JSON.");
     }
-    await mkdir(cacheDir, { recursive: true });
-    // Written whole, then renamed, so a crash never leaves half an answer.
-    await writeFile(`${path}.tmp`, JSON.stringify(answer));
-    await rename(`${path}.tmp`, path);
+    await writeCached(cacheDir, path, answer);
     return answer;
   };
+}
+
+/**
+ * Asks through Claude Code on the Claude plan, when that backend is on.
+ * Returns null when it is off, or when it fails and the API key can answer.
+ */
+async function askPlan(
+  llm: LlmSettings,
+  question: JsonQuestion,
+  model: string,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  if (!llm.claudeCode) return null;
+  try {
+    const {
+      answer,
+      model: used,
+      usage,
+    } = await llm.claudeCode(
+      {
+        model,
+        system: question.system,
+        prompt: question.prompt,
+        schema: question.schema,
+        effort: question.effort,
+      },
+      signal,
+    );
+    llm.recordUsage({
+      ...usageEntry(question.task, used, usage),
+      costUsd: 0,
+      backend: "subscription",
+    });
+    return answer;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const why = error instanceof Error ? error.message : String(error);
+    if (!llm.client) throw new ClaudeError(why);
+    llm.log?.(`Claude Code failed, using the API key instead: ${why}`);
+    return null;
+  }
+}
+
+async function writeCached(cacheDir: string, path: string, answer: unknown): Promise<void> {
+  await mkdir(cacheDir, { recursive: true });
+  // Written whole, then renamed, so a crash never leaves half an answer.
+  await writeFile(`${path}.tmp`, JSON.stringify(answer));
+  await rename(`${path}.tmp`, path);
 }
 
 /** Null when there's no answer yet, or the file can't be read; either way, Claude is asked. */
