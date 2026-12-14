@@ -22,6 +22,7 @@ import { prUrl } from "../lib/github";
 import { matchesSearch } from "../lib/search";
 import { type ReviewStatus, type ReviewStatusKind, reviewStatus } from "../lib/status";
 import { useStored } from "../lib/stored";
+import { ChangeGrid, type HomeLayout, isLayout, LayoutSwitch } from "./ChangeGrid";
 import { ReadAt } from "./StacksPage";
 
 /**
@@ -33,6 +34,10 @@ import { ReadAt } from "./StacksPage";
 export function ChangesPage({ me }: { me: MeResponse }) {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
+  const [stored, setLayout] = useStored<HomeLayout>("strata-home-layout", "table");
+  const param = new URLSearchParams(window.location.search).get("layout");
+  // `?layout=` wins over the stored choice, so a link can show one design.
+  const layout: HomeLayout = isLayout(param) ? param : isLayout(stored) ? stored : "table";
   const assigned = useQuery({
     queryKey: ["assigned"],
     queryFn: api.assigned,
@@ -95,44 +100,61 @@ export function ChangesPage({ me }: { me: MeResponse }) {
     >
       <main className="page">
         <div className="page-in wide">
-          <SearchBox query={query} onChange={setQuery} />
-          <SearchContext.Provider value={query}>
-            <WaitingOnYou
-              changes={all?.filter((c) => c.waiting)}
-              error={error}
-              status={assigned.data ?? null}
-              searching={search.isPending || Boolean(assigned.data?.running)}
-              onSearch={() => search.mutate()}
-              searchError={search.error?.message ?? assigned.error?.message ?? null}
-              teams={{ show: showTeams, hidden, onChange: setShowTeams }}
+          <div className="flex items-start gap-3">
+            <div className="flex-1">
+              <SearchBox query={query} onChange={setQuery} />
+            </div>
+            <LayoutSwitch
+              layout={layout}
+              onChange={(next) => {
+                setLayout(next);
+                if (param) {
+                  const url = new URL(window.location.href);
+                  url.searchParams.delete("layout");
+                  window.history.replaceState(null, "", url);
+                }
+              }}
             />
-            {repos.length > 0 && (
-              <YourPrs
-                repos={yours}
-                errors={authored.flatMap((q, i) =>
-                  q.error ? [`${repos[i]}: ${q.error.message}`] : [],
-                )}
+          </div>
+          <LayoutContext.Provider value={layout}>
+            <SearchContext.Provider value={query}>
+              <WaitingOnYou
+                changes={all?.filter((c) => c.waiting)}
+                error={error}
+                status={assigned.data ?? null}
+                searching={search.isPending || Boolean(assigned.data?.running)}
+                onSearch={() => search.mutate()}
+                searchError={search.error?.message ?? assigned.error?.message ?? null}
+                teams={{ show: showTeams, hidden, onChange: setShowTeams }}
               />
-            )}
-            {added.length > 0 && (
-              <section className="grid gap-3" aria-labelledby="added-h">
-                <h2 id="added-h" className="h2">
-                  Added by you
-                  <Info text="Stacks that you selected for analysis. Nobody asked you to review them." />
-                </h2>
-                <ChangeList changes={added} error={null} empty="" />
-              </section>
-            )}
-            {all &&
-              repos.map((repo) => (
-                <OtherStacks
-                  key={repo}
-                  repo={repo}
-                  changes={all.filter((c) => c.repo === repo)}
-                  hide={shownStacks}
+              {repos.length > 0 && (
+                <YourPrs
+                  repos={yours}
+                  errors={authored.flatMap((q, i) =>
+                    q.error ? [`${repos[i]}: ${q.error.message}`] : [],
+                  )}
                 />
-              ))}
-          </SearchContext.Provider>
+              )}
+              {added.length > 0 && (
+                <section className="grid gap-3" aria-labelledby="added-h">
+                  <h2 id="added-h" className="h2">
+                    Added by you
+                    <Info text="Stacks that you selected for analysis. Nobody asked you to review them." />
+                  </h2>
+                  <ChangeList changes={added} error={null} empty="" />
+                </section>
+              )}
+              {all &&
+                repos.map((repo) => (
+                  <OtherStacks
+                    key={repo}
+                    repo={repo}
+                    changes={all.filter((c) => c.repo === repo)}
+                    hide={shownStacks}
+                  />
+                ))}
+            </SearchContext.Provider>
+          </LayoutContext.Provider>
         </div>
       </main>
     </AppShell>
@@ -259,6 +281,7 @@ function OtherStacks({
             place: {
               label: `–/${stack.defaultPath.length}`,
               positions: [],
+              numbers: [],
               total: stack.defaultPath.length,
               detail: `No PR in this stack asks for you. The path from #${stack.root} has ${stack.defaultPath.length} PRs.`,
             },
@@ -499,7 +522,7 @@ export function requestedOf(change: ChangeSummary): Row["requested"] {
   return { at, detail };
 }
 
-interface Row {
+export interface Row {
   key: string;
   /** Where the row goes; null when `onOpen` does the work instead. */
   href: string | null;
@@ -513,7 +536,14 @@ interface Row {
   /** The PR the GitHub button opens. */
   githubPr: number;
   /** Where the row's PRs sit in the path, as "2/4" or "2, 3/4"; "–/4" when none of them is yours. */
-  place: { label: string; detail: string; positions: number[]; total: number } | null;
+  place: {
+    label: string;
+    detail: string;
+    positions: number[];
+    /** The row's PRs that are yours, by number. */
+    numbers: number[];
+    total: number;
+  } | null;
   status: ReviewStatus | null;
   strata: string | null;
   /** When your review was requested, for the Requested column. */
@@ -528,6 +558,7 @@ function placeOf(prs: number[], path: number[]): Row["place"] {
   return {
     label: `${ranges(positions)}/${path.length}`,
     positions,
+    numbers: at,
     total: path.length,
     detail: at
       .map((n, i) => `#${n} is PR ${positions[i]} of ${path.length} in the stack.`)
@@ -552,7 +583,7 @@ export function ranges(positions: number[]): string {
 const GLYPH_HEIGHT = 28;
 
 /** The stack as a small column of bars, tip on top, your PRs filled. */
-function StackGlyph({ positions, total }: { positions: number[]; total: number }) {
+export function StackGlyph({ positions, total }: { positions: number[]; total: number }) {
   if (total < 2) return null;
   const gap = total > 12 ? 0.5 : 1;
   const bar = Math.max(1, Math.min(5, (GLYPH_HEIGHT - gap * (total - 1)) / total));
@@ -571,7 +602,7 @@ function StackGlyph({ positions, total }: { positions: number[]; total: number }
   );
 }
 
-const TONE: Record<ReviewStatusKind, string> = {
+export const TONE: Record<ReviewStatusKind, string> = {
   "needs-you": "text-accent",
   ready: "text-add",
   "changes-requested": "text-del",
@@ -584,7 +615,7 @@ const TONE: Record<ReviewStatusKind, string> = {
 };
 
 /** A PR number that opens the PR on GitHub in a new tab, not the Change. */
-function PrLink({ repo, number }: { repo: string; number: number }) {
+export function PrLink({ repo, number }: { repo: string; number: number }) {
   return (
     <a
       href={prUrl(repo, number)}
@@ -600,6 +631,9 @@ function PrLink({ repo, number }: { repo: string; number: number }) {
 
 /** The text in the search box: every table on the page shows only the rows that match it. */
 export const SearchContext = createContext("");
+
+/** Table or one of the trial grids, for every list on the page. */
+const LayoutContext = createContext<HomeLayout>("table");
 
 /** Filters the page's lists by PR number ("123", "#123") or by text. "/" puts the cursor in it. */
 export function SearchBox({
@@ -692,9 +726,11 @@ function ChangeTable({ rows: all }: { rows: Row[] }) {
   const query = useContext(SearchContext);
   const rows = all.filter((row) => rowMatches(row, query));
   const withRequested = all.some((row) => row.requested);
+  const layout = useContext(LayoutContext);
   if (rows.length === 0 && all.length > 0) {
     return <div className="empty">Nothing matches your search.</div>;
   }
+  if (layout !== "table") return <ChangeGrid rows={rows} layout={layout} />;
   return (
     <div className="list overflow-x-auto">
       <table
