@@ -23,21 +23,17 @@ import { matchesSearch } from "../lib/search";
 import { type ReviewStatus, type ReviewStatusKind, reviewStatus } from "../lib/status";
 import { useStored } from "../lib/stored";
 import { ChangeGrid, type HomeLayout, isLayout, LayoutSwitch } from "./ChangeGrid";
-import { ReadAt } from "./StacksPage";
 
 /**
- * The home page, by how much each Change asks of you: waiting on you (from
- * your GitHub assignments), your own open PRs and their stacks, ones you added yourself, and the rest of each
- * searched repo's open stacks. Strata analyses the first by itself; a stack
- * or PR only once you choose it. Ones you reviewed before are on /reviewed.
+ * The home page: what asks for your review. Changes that wait on you (from
+ * your GitHub assignments), then ones you added yourself. Strata analyses the
+ * first by itself. Your own PRs are on /yours, ones you reviewed on /reviewed,
+ * and each repo's other stacks on its Stacks page.
  */
 export function ChangesPage({ me }: { me: MeResponse }) {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
-  const [stored, setLayout] = useStored<HomeLayout>("strata-home-layout", "table");
-  const param = new URLSearchParams(window.location.search).get("layout");
-  // `?layout=` wins over the stored choice, so a link can show one design.
-  const layout: HomeLayout = isLayout(param) ? param : isLayout(stored) ? stored : "table";
+  const [layout, setLayout] = useLayout("review");
   const assigned = useQuery({
     queryKey: ["assigned"],
     queryFn: api.assigned,
@@ -58,6 +54,57 @@ export function ChangesPage({ me }: { me: MeResponse }) {
   const hidden = changes.data?.filter(teamOnly).length ?? 0;
   const all = showTeams ? changes.data : changes.data?.filter((c) => !teamOnly(c));
   const error = changes.error?.message ?? null;
+  // A path the search made that no longer holds your PRs (they moved to a
+  // longer path) is one you were on before, not one you added.
+  const added = all?.filter((c) => c.yours.length === 0 && c.origin === "added") ?? [];
+  return (
+    <AppShell
+      me={me}
+      navLabel="Strata"
+      nav={<HomeNav current={null} page="review" />}
+      top={<Breadcrumb items={[{ label: "To review" }]} />}
+    >
+      <main className="page">
+        <div className="page-in wide">
+          <PageTools query={query} onQuery={setQuery} layout={layout} onLayout={setLayout} />
+          <LayoutContext.Provider value={layout}>
+            <SearchContext.Provider value={query}>
+              <WaitingOnYou
+                changes={all?.filter((c) => c.waiting)}
+                error={error}
+                status={assigned.data ?? null}
+                searching={search.isPending || Boolean(assigned.data?.running)}
+                onSearch={() => search.mutate()}
+                searchError={search.error?.message ?? assigned.error?.message ?? null}
+                teams={{ show: showTeams, hidden, onChange: setShowTeams }}
+              />
+              {added.length > 0 && (
+                <section className="grid gap-3" aria-labelledby="added-h">
+                  <h2 id="added-h" className="h2">
+                    Added by you
+                    <Info text="Stacks that you selected for analysis. Nobody asked you to review them." />
+                  </h2>
+                  <ChangeList changes={added} error={null} empty="" />
+                </section>
+              )}
+            </SearchContext.Provider>
+          </LayoutContext.Provider>
+        </div>
+      </main>
+    </AppShell>
+  );
+}
+
+/** Your open PRs on GitHub, with their stacks, in each searched repo. */
+export function YoursPage({ me }: { me: MeResponse }) {
+  const [query, setQuery] = useState("");
+  const [layout, setLayout] = useLayout("yours");
+  const assigned = useQuery({ queryKey: ["assigned"], queryFn: api.assigned });
+  const changes = useQuery({
+    queryKey: ["changes"],
+    queryFn: api.changes,
+    refetchInterval: 30_000,
+  });
   const repos = assigned.data?.repos ?? [];
   const authored = useQueries({
     queries: repos.map((repo) => ({
@@ -67,7 +114,7 @@ export function ChangesPage({ me }: { me: MeResponse }) {
       refetchInterval: 60_000,
     })),
   });
-  // The same queries as each repo's "Other stacks", so the list is read once.
+  // The same queries as each repo's Stacks page, so the list is read once.
   const stackLists = useQueries({
     queries: repos.map((repo) => ({
       queryKey: ["stacks", repo],
@@ -84,50 +131,23 @@ export function ChangesPage({ me }: { me: MeResponse }) {
       changes.data ?? [],
     );
   });
-  const shownChanges = new Set(yours.flatMap((y) => y.changeIds));
-  const shownStacks = new Set(yours.flatMap((y) => y.stackIds));
-  // A path the search made that no longer holds your PRs (they moved to a
-  // longer path) is one you were on before, not one you added.
-  const added =
-    all?.filter((c) => c.yours.length === 0 && c.origin === "added" && !shownChanges.has(c.id)) ??
-    [];
   return (
     <AppShell
       me={me}
       navLabel="Strata"
-      nav={<HomeNav current={null} />}
-      top={<Breadcrumb items={[{ label: "Changes" }]} />}
+      nav={<HomeNav current={null} page="yours" />}
+      top={<Breadcrumb items={[{ label: "Your PRs" }]} />}
     >
       <main className="page">
         <div className="page-in wide">
-          <div className="flex items-start gap-3">
-            <div className="flex-1">
-              <SearchBox query={query} onChange={setQuery} />
-            </div>
-            <LayoutSwitch
-              layout={layout}
-              onChange={(next) => {
-                setLayout(next);
-                if (param) {
-                  const url = new URL(window.location.href);
-                  url.searchParams.delete("layout");
-                  window.history.replaceState(null, "", url);
-                }
-              }}
-            />
-          </div>
+          <PageTools query={query} onQuery={setQuery} layout={layout} onLayout={setLayout} />
           <LayoutContext.Provider value={layout}>
             <SearchContext.Provider value={query}>
-              <WaitingOnYou
-                changes={all?.filter((c) => c.waiting)}
-                error={error}
-                status={assigned.data ?? null}
-                searching={search.isPending || Boolean(assigned.data?.running)}
-                onSearch={() => search.mutate()}
-                searchError={search.error?.message ?? assigned.error?.message ?? null}
-                teams={{ show: showTeams, hidden, onChange: setShowTeams }}
-              />
-              {repos.length > 0 && (
+              {assigned.error ? (
+                <p className="alert">{assigned.error.message}</p>
+              ) : assigned.data && repos.length === 0 ? (
+                <div className="empty">No repos to search.</div>
+              ) : (
                 <YourPrs
                   repos={yours}
                   errors={authored.flatMap((q, i) =>
@@ -135,29 +155,51 @@ export function ChangesPage({ me }: { me: MeResponse }) {
                   )}
                 />
               )}
-              {added.length > 0 && (
-                <section className="grid gap-3" aria-labelledby="added-h">
-                  <h2 id="added-h" className="h2">
-                    Added by you
-                    <Info text="Stacks that you selected for analysis. Nobody asked you to review them." />
-                  </h2>
-                  <ChangeList changes={added} error={null} empty="" />
-                </section>
-              )}
-              {all &&
-                repos.map((repo) => (
-                  <OtherStacks
-                    key={repo}
-                    repo={repo}
-                    changes={all.filter((c) => c.repo === repo)}
-                    hide={shownStacks}
-                  />
-                ))}
             </SearchContext.Provider>
           </LayoutContext.Provider>
         </div>
       </main>
     </AppShell>
+  );
+}
+
+/**
+ * The page's layout: the table or a grid, remembered for each page. `?layout=`
+ * wins over the stored choice, so a link can show one design.
+ */
+function useLayout(page: "review" | "yours"): [HomeLayout, (layout: HomeLayout) => void] {
+  const [stored, setStored] = useStored<HomeLayout>(`strata-layout-${page}`, "table");
+  const param = new URLSearchParams(window.location.search).get("layout");
+  const layout: HomeLayout = isLayout(param) ? param : isLayout(stored) ? stored : "table";
+  const set = (next: HomeLayout) => {
+    setStored(next);
+    if (!param) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("layout");
+    window.history.replaceState(null, "", url);
+  };
+  return [layout, set];
+}
+
+/** The search box and the layout switch, at the top of each list page. */
+function PageTools({
+  query,
+  onQuery,
+  layout,
+  onLayout,
+}: {
+  query: string;
+  onQuery: (query: string) => void;
+  layout: HomeLayout;
+  onLayout: (layout: HomeLayout) => void;
+}) {
+  return (
+    <div className="flex items-start gap-3">
+      <div className="flex-1">
+        <SearchBox query={query} onChange={onQuery} />
+      </div>
+      <LayoutSwitch layout={layout} onChange={onLayout} />
+    </div>
   );
 }
 
@@ -223,75 +265,6 @@ function WaitingOnYou({
   );
 }
 
-/**
- * The repo's open stacks with no Change yet. They're only analysed once you
- * choose Analyse on the stack; then they move up to your Changes.
- */
-function OtherStacks({
-  repo,
-  changes,
-  hide,
-}: {
-  repo: string;
-  changes: ChangeSummary[];
-  /** Stacks that another section shows, such as your own. */
-  hide: ReadonlySet<string>;
-}) {
-  const stacks = useQuery({
-    queryKey: ["stacks", repo],
-    queryFn: () => api.stacks(repo),
-    refetchInterval: pollStacks,
-  });
-  const list = stacks.data && !isPending(stacks.data) ? stacks.data : null;
-  const found = list?.stacks ?? null;
-  const progress = isPending(stacks.data) ? stacks.data.progress : null;
-  const covers = (stack: StackSummary, change: ChangeSummary) =>
-    stack.prs.some((pr) => pr.number === change.tipPr);
-  const others = (found ?? []).filter(
-    (stack) =>
-      stack.prs.some((pr) => pr.state === "open") &&
-      !hide.has(stack.id) &&
-      !changes.some((c) => covers(stack, c)),
-  );
-  const id = `others-${repo.replace("/", "-")}`;
-  return (
-    <section className="grid gap-3" aria-labelledby={id}>
-      <h2 id={id} className="h2">
-        Other stacks in {repo}
-        <Info text="Open stacks that nobody asked you to review. Strata did not analyse them. Select a stack to see and analyse it." />
-      </h2>
-      {list && (
-        <p className="-mt-1">
-          <ReadAt readAt={list.readAt} refreshing={list.refreshing} />
-        </p>
-      )}
-      {stacks.error ? (
-        <p className="alert">{stacks.error.message}</p>
-      ) : !found ? (
-        <p role="status" className="text-[13px] text-muted">
-          Loading stacks in {repo}…{progress ? ` ${progress}…` : ""}
-        </p>
-      ) : others.length === 0 ? (
-        <div className="empty">There are no other open stacks.</div>
-      ) : (
-        <ChangeTable
-          rows={others.map((stack) => ({
-            ...stackRow(stack),
-            // No PR here asks for you: show only the path length.
-            place: {
-              label: `–/${stack.defaultPath.length}`,
-              positions: [],
-              numbers: [],
-              total: stack.defaultPath.length,
-              detail: `No PR in this stack asks for you. The path from #${stack.root} has ${stack.defaultPath.length} PRs.`,
-            },
-          }))}
-        />
-      )}
-    </section>
-  );
-}
-
 /** A stack with no Change yet, as a row that opens it on the Stacks page. */
 function stackRow(stack: StackSummary): Row {
   const root = stack.prs.find((pr) => pr.number === stack.root);
@@ -304,6 +277,7 @@ function stackRow(stack: StackSummary): Row {
     rootPr: stack.root,
     tipPr: null,
     prs: stack.prs,
+    path: stack.defaultPath,
     githubPr: stack.root,
     place: null,
     status: reviewStatus(stack.prs, { waiting: false, reviewed: false }),
@@ -351,6 +325,7 @@ function yourRepo(
       const path = change.prs.map((p) => p.number);
       rows.push({
         ...changeRow(change),
+        mineKind: "yours",
         note: null,
         place: placeOf(
           path.filter((n) => mine.includes(n)),
@@ -365,11 +340,18 @@ function yourRepo(
     if (stack) {
       if (result.stackIds.includes(stack.id)) continue;
       result.stackIds.push(stack.id);
+      // On a stack that forks, the path that holds most of your PRs.
+      const count = (path: number[]) => path.filter((n) => mine.includes(n)).length;
+      const path = [stack.defaultPath, ...stack.paths].reduce((best, p) =>
+        count(p) > count(best) ? p : best,
+      );
       rows.push({
         ...stackRow(stack),
+        mineKind: "yours",
+        path,
         place: placeOf(
-          stack.defaultPath.filter((n) => mine.includes(n)),
-          stack.defaultPath,
+          path.filter((n) => mine.includes(n)),
+          path,
         ),
       });
       continue;
@@ -400,6 +382,7 @@ function YourPrs({ repos, errors }: { repos: YourRepo[]; errors: string[] }) {
       const input = `${repo}#${pr.number}`;
       return {
         key: `pr-${input}`,
+        mineKind: "yours",
         href: null,
         onOpen: () => {
           if (!open.isPending) open.mutate(input);
@@ -411,7 +394,7 @@ function YourPrs({ repos, errors }: { repos: YourRepo[]; errors: string[] }) {
         tipPr: null,
         prs: [pr],
         githubPr: pr.number,
-        place: null,
+        place: { label: "1/1", detail: "", positions: [1], numbers: [pr.number], total: 1 },
         status: reviewStatus([pr], { waiting: false, reviewed: false }),
         strata: open.isPending && open.variables === input ? "Opening…" : "Not analysed",
       };
@@ -489,7 +472,7 @@ function changeRow(change: ChangeSummary): Row {
     tipPr: change.tipPr,
     prs: change.prs,
     githubPr: active ?? change.rootPr,
-    place: placeOf(mine.length > 0 ? mine : [active ?? change.rootPr], path),
+    place: withMine(placeOf(mine.length > 0 ? mine : [active ?? change.rootPr], path), mine),
     status: reviewStatus(change.prs, {
       waiting: change.waiting,
       reviewed: change.yours.some((pr) => pr.reasons.some((r) => r.kind === "reviewed")),
@@ -533,6 +516,10 @@ export interface Row {
   rootPr: number;
   tipPr: number | null;
   prs: PathPr[];
+  /** Whose the marked PRs are: ones that ask for your review, or your own. */
+  mineKind?: "asks" | "yours";
+  /** For a stack with forks: the PRs of its default path, bottom first. Else `prs` is the path. */
+  path?: number[];
   /** The PR the GitHub button opens. */
   githubPr: number;
   /** Where the row's PRs sit in the path, as "2/4" or "2, 3/4"; "–/4" when none of them is yours. */
@@ -548,6 +535,11 @@ export interface Row {
   strata: string | null;
   /** When your review was requested, for the Requested column. */
   requested?: { at: string; detail: string } | null;
+}
+
+/** The place, with only the PRs that ask for you marked as yours. */
+function withMine(place: Row["place"], mine: number[]): Row["place"] {
+  return place && { ...place, numbers: place.numbers.filter((n) => mine.includes(n)) };
 }
 
 /** Where `prs` sit on `path`, bottom first, counted from 1. */

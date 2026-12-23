@@ -5,39 +5,45 @@ import { Icon } from "../components/Icon";
 import { ago } from "../lib/format";
 import { prUrl } from "../lib/github";
 import type { ReviewStatusKind } from "../lib/status";
-import { PrLink, type Row, StackGlyph, TONE } from "./ChangesPage";
+import { PrLink, type Row, TONE } from "./ChangesPage";
 
 /**
- * Trial layouts for the home page: each section's rows as a grid of tiles,
- * one tile for each PR or stack. Four designs, picked with the layout switch
+ * Trial layouts for the list pages: one row for each stack (a lone PR is a
+ * stack of one), with one box for each PR, from the PR on the trunk at the
+ * left to the tip at the right. Four designs, picked with the layout switch
  * or `?layout=`. They read the same rows as the table, so no new requests.
  */
-export type GridLayout = "cards" | "dense" | "board" | "strata";
-export type HomeLayout = "table" | GridLayout;
+export type RowLayout = "lanes" | "compact" | "cards" | "status";
+export type HomeLayout = "table" | RowLayout;
 
 export const LAYOUTS: { id: HomeLayout; label: string; title: string }[] = [
-  { id: "table", label: "Table", title: "The current table" },
-  { id: "cards", label: "A", title: "A: Cards, one summary for each stack" },
-  { id: "dense", label: "B", title: "B: Dense tiles with a bar for each stack" },
-  { id: "board", label: "C", title: "C: Grouped by status" },
-  { id: "strata", label: "D", title: "D: Stacks drawn as layers" },
+  { id: "table", label: "Table", title: "The table" },
+  { id: "lanes", label: "1", title: "1: Lanes, boxes in columns by place in the stack" },
+  { id: "compact", label: "2", title: "2: Compact, one line for each stack" },
+  { id: "cards", label: "3", title: "3: Cards, full detail in each box" },
+  { id: "status", label: "4", title: "4: Grouped by status, boxes tinted by state" },
 ];
 
 export function isLayout(value: string | null): value is HomeLayout {
   return LAYOUTS.some((l) => l.id === value);
 }
 
-export function ChangeGrid({ rows, layout }: { rows: Row[]; layout: GridLayout }) {
-  if (layout === "board") return <Board rows={rows} />;
-  const Tile = { cards: CardTile, dense: DenseTile, strata: StrataTile }[layout];
-  const min = { cards: 300, dense: 210, strata: 380 }[layout];
+export function ChangeGrid({ rows, layout }: { rows: Row[]; layout: RowLayout }) {
+  if (layout === "status") return <StatusGroups rows={rows} />;
+  if (layout === "cards") {
+    return (
+      <div className="grid gap-3">
+        {rows.map((row) => (
+          <CardRow key={row.key} row={row} />
+        ))}
+      </div>
+    );
+  }
+  const Line = layout === "lanes" ? LaneRow : CompactRow;
   return (
-    <div
-      className={`grid ${layout === "dense" ? "gap-2" : "gap-3"}`}
-      style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))` }}
-    >
+    <div className="list overflow-x-auto">
       {rows.map((row) => (
-        <Tile key={row.key} row={row} />
+        <Line key={row.key} row={row} />
       ))}
     </div>
   );
@@ -68,7 +74,7 @@ type PrKind =
   | "approved"
   | "waiting";
 
-/** One PR's own state, for the bars and bands. */
+/** One PR's own state, from GitHub's state, reviews and checks. */
 function prKind(pr: PathPr): PrKind {
   if (pr.state === "merged") return "merged";
   if (pr.state === "closed") return "closed";
@@ -84,7 +90,7 @@ function prKind(pr: PathPr): PrKind {
 const PR_KIND: Record<PrKind, { label: string; color: string }> = {
   merged: { label: "Merged", color: "var(--accent-2)" },
   closed: { label: "Closed", color: "var(--fg-3)" },
-  draft: { label: "Draft", color: "var(--line-2)" },
+  draft: { label: "Draft", color: "var(--fg-3)" },
   changes: { label: "Changes requested", color: "var(--del)" },
   failing: { label: "Checks fail", color: "var(--del)" },
   running: { label: "Checks running", color: "var(--chg)" },
@@ -92,28 +98,66 @@ const PR_KIND: Record<PrKind, { label: string; color: string }> = {
   waiting: { label: "Needs review", color: "var(--fg-3)" },
 };
 
-/** The PRs tip first, as the stack is drawn: tip at the top, base at the bottom. */
-function tipFirst(row: Row): PathPr[] {
-  return [...row.prs].reverse();
+type Review = { mark: string; label: string; color: string };
+
+function reviewOf(pr: PathPr): Review {
+  if (pr.review === "changes-requested" || pr.latestReview === "changes-requested") {
+    return { mark: "✕", label: "Changes requested", color: "var(--del)" };
+  }
+  if (pr.review === "approved" || pr.latestReview === "approved") {
+    return { mark: "✓", label: "Approved", color: "var(--add)" };
+  }
+  return { mark: "○", label: "No review", color: "var(--fg-3)" };
+}
+
+type Checks = { label: string; color: string } | null;
+
+function checksOf(pr: PathPr): Checks {
+  if (pr.checks === "success") return { label: "CI passed", color: "var(--add)" };
+  if (pr.checks === "failure") return { label: "CI failed", color: "var(--del)" };
+  if (pr.checks === "pending") return { label: "CI running", color: "var(--chg)" };
+  return null;
+}
+
+/** The row's PRs bottom first: the one on the trunk on the left, the tip on the right. */
+function boxesOf(row: Row): PathPr[] {
+  if (!row.path) return row.prs;
+  return row.path.flatMap((n) => row.prs.find((pr) => pr.number === n) ?? []);
 }
 
 function authorsOf(row: Row): string[] {
   return [...new Set(row.prs.flatMap((pr) => pr.author ?? []))];
 }
 
-function openedOf(row: Row): string | undefined {
-  return row.prs
-    .map((pr) => pr.createdAt)
-    .filter(Boolean)
-    .sort()[0];
+/** The short and long words for a marked PR. */
+function mineWords(row: Row): { short: string; long: string } {
+  return row.mineKind === "yours"
+    ? { short: "Yours", long: "Yours" }
+    : { short: "You", long: "Asks for you" };
 }
 
 function isMine(row: Row, pr: PathPr): boolean {
   return row.place?.numbers.includes(pr.number) ?? false;
 }
 
-/** A tile that opens its Change or stack; links and buttons inside keep their own clicks. */
-function TileShell({
+/** A short hover text with every fact the box shows. */
+function boxTitle(row: Row, pr: PathPr): string {
+  const checks = checksOf(pr);
+  return [
+    `#${pr.number}${pr.title ? ` ${pr.title}` : ""}`,
+    PR_KIND[prKind(pr)].label,
+    reviewOf(pr).label,
+    checks?.label,
+    pr.author ? `by ${pr.author}` : null,
+    pr.createdAt ? `opened ${ago(pr.createdAt)}` : null,
+    isMine(row, pr) ? mineWords(row).long.toLowerCase() : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** A row that opens its Change or stack; links and buttons inside keep their own clicks. */
+function RowShell({
   row,
   className,
   style,
@@ -138,8 +182,8 @@ function TileShell({
   );
 }
 
-/** The tile's title, as the link or button that opens it. */
-function TileTitle({ row, className }: { row: Row; className: string }) {
+/** The row's title, as the link or button that opens it. */
+function RowTitle({ row, className }: { row: Row; className: string }) {
   return row.href ? (
     <Link href={row.href} className={`block text-text ${className}`}>
       {row.title}
@@ -148,22 +192,6 @@ function TileTitle({ row, className }: { row: Row; className: string }) {
     <button type="button" onClick={row.onOpen} className={`block text-left text-text ${className}`}>
       {row.title}
     </button>
-  );
-}
-
-/** "acme/app#12 → #15", each number to GitHub. */
-function PrRange({ row }: { row: Row }) {
-  return (
-    <span className="font-mono">
-      {row.repo}
-      <PrLink repo={row.repo} number={row.rootPr} />
-      {row.tipPr !== null && row.tipPr !== row.rootPr && (
-        <>
-          {" → "}
-          <PrLink repo={row.repo} number={row.tipPr} />
-        </>
-      )}
-    </span>
   );
 }
 
@@ -182,169 +210,280 @@ function GitHubButton({ row }: { row: Row }) {
   );
 }
 
-/** Initials in a circle, one for each author; GitHub avatars would need a request each. */
-function Authors({ names, max = 3 }: { names: string[]; max?: number }) {
-  if (names.length === 0) return null;
+function StatusLabel({ row, className = "" }: { row: Row; className?: string }) {
+  if (!row.status) return null;
   return (
-    <span className="flex items-center" title={names.join(", ")}>
-      {names.slice(0, max).map((name, i) => (
-        <span
-          key={name}
-          className="inline-flex size-5 items-center justify-center rounded-full border border-surface bg-active font-medium text-[10px] text-muted uppercase"
-          style={{ marginLeft: i === 0 ? 0 : -6 }}
-        >
-          {name.slice(0, 2)}
-        </span>
-      ))}
-      {names.length > max && (
-        <span className="ml-1 text-[12px] text-faint">+{names.length - max}</span>
-      )}
+    <span
+      className={`flex min-w-0 items-center gap-1.5 ${TONE[row.status.kind]} ${className}`}
+      title={row.status.detail}
+    >
+      <Dot color={STATUS_COLOR[row.status.kind]} />
+      <span className="truncate">{row.status.label}</span>
     </span>
   );
 }
 
-function StatusDot({ kind, size = 8 }: { kind: ReviewStatusKind; size?: number }) {
+function Dot({ color, size = 7 }: { color: string; size?: number }) {
   return (
     <span
       aria-hidden="true"
       className="inline-block shrink-0 rounded-full"
-      style={{ width: size, height: size, background: STATUS_COLOR[kind] }}
+      style={{ width: size, height: size, background: color }}
     />
   );
 }
 
-/* ---------- A: Cards ---------- */
-
-/**
- * A Linear-style card: title first, then where it is, then one footer line
- * with who, when, status and Strata's run. No per-PR detail.
- */
-function CardTile({ row }: { row: Row }) {
-  const opened = openedOf(row);
-  return (
-    <TileShell
-      row={row}
-      className="flex min-h-[132px] flex-col gap-2 rounded-lg border border-line bg-raised p-3.5 transition-colors hover:border-line-2 hover:bg-hover"
-    >
-      <div className="flex items-start gap-2.5">
-        {row.place && row.place.total > 1 && (
-          <span className="mt-0.5" title={row.place.detail}>
-            <StackGlyph positions={row.place.positions} total={row.place.total} />
-          </span>
-        )}
-        <div className="min-w-0 flex-1">
-          <TileTitle row={row} className="line-clamp-2 font-medium leading-snug" />
-          <p className="mt-1 truncate text-[12px] text-faint">
-            <PrRange row={row} />
-          </p>
-        </div>
-        <GitHubButton row={row} />
-      </div>
-      {row.note && <p className="truncate text-[12px] text-muted">{row.note}</p>}
-      <div className="mt-auto flex items-center gap-2 pt-1 text-[12px] text-muted">
-        <Authors names={authorsOf(row)} />
-        <span className="truncate" title={opened}>
-          {opened ? ago(opened) : ""}
-          {row.requested && (
-            <span title={row.requested.detail}> · asked {ago(row.requested.at)}</span>
-          )}
-        </span>
-        <span className="flex-1" />
-        {row.place && row.place.total > 1 && (
-          <span className="font-mono text-faint" title={row.place.detail}>
-            {row.place.label}
-          </span>
-        )}
-      </div>
-      <div className="flex items-center gap-2 border-line border-t pt-2 text-[12px]">
-        {row.status && (
-          <span
-            className={`flex min-w-0 items-center gap-1.5 ${TONE[row.status.kind]}`}
-            title={row.status.detail}
-          >
-            <StatusDot kind={row.status.kind} />
-            <span className="truncate">{row.status.label}</span>
-          </span>
-        )}
-        <span className="flex-1" />
-        {row.strata && <span className="pill h-[18px] px-1.5 text-[11px]">{row.strata}</span>}
-      </div>
-    </TileShell>
-  );
+/** When your review was asked for, else when the stack was opened. */
+function When({ row }: { row: Row }) {
+  if (row.requested) {
+    return <span title={row.requested.detail}>asked {ago(row.requested.at)}</span>;
+  }
+  const opened = row.prs
+    .map((pr) => pr.createdAt)
+    .filter(Boolean)
+    .sort()[0];
+  return opened ? <span title={opened}>{ago(opened)}</span> : null;
 }
 
-/* ---------- B: Dense ---------- */
-
-/**
- * Small tiles, many to a row: status on top, a two-line title, and a bar
- * with one segment for each PR, base on the left, tip on the right.
- */
-function DenseTile({ row }: { row: Row }) {
-  const opened = openedOf(row);
-  const tone = row.status ? STATUS_COLOR[row.status.kind] : "var(--line)";
+/** A thin arrow between two boxes: the right PR sits on the left one. */
+function Joint({ width = 14 }: { width?: number }) {
   return (
-    <TileShell
-      row={row}
-      className="flex flex-col gap-1.5 rounded-md border border-line bg-raised px-2.5 pt-2 pb-2.5 hover:bg-hover"
-      style={{ borderLeft: `3px solid ${tone}` }}
-    >
-      <div className="flex items-center gap-1.5 text-[11px]">
-        {row.status && (
-          <span
-            className={`truncate font-medium ${TONE[row.status.kind]}`}
-            title={row.status.detail}
-          >
-            {row.status.label}
-          </span>
-        )}
-        <span className="flex-1" />
-        <span className="shrink-0 font-mono text-faint">
-          <PrLink repo={row.repo} number={row.tipPr ?? row.rootPr} />
-        </span>
-      </div>
-      <TileTitle row={row} className="line-clamp-2 min-h-[2.5em] text-[13px] leading-tight" />
-      <SegmentBar row={row} />
-      <div className="flex items-center gap-1.5 text-[11px] text-faint">
-        <span className="truncate">{authorsOf(row).join(", ")}</span>
-        <span className="flex-1" />
-        <span className="shrink-0" title={opened}>
-          {row.requested ? ago(row.requested.at) : opened ? ago(opened) : ""}
-        </span>
-        {row.strata === "Analysed" && (
-          <span className="shrink-0 text-muted" title="Analysed by Strata">
-            <Icon name="check" />
-          </span>
-        )}
-      </div>
-    </TileShell>
-  );
-}
-
-/** One segment for each PR, base on the left; yours underlined in the accent. */
-function SegmentBar({ row }: { row: Row }) {
-  return (
-    <span className="flex h-2.5 items-stretch gap-[2px]" aria-hidden="true">
-      {row.prs.map((pr) => {
-        const kind = PR_KIND[prKind(pr)];
-        return (
-          <span
-            key={pr.number}
-            title={`#${pr.number}: ${kind.label}`}
-            className="relative flex-1 rounded-[2px]"
-            style={{
-              background: kind.color,
-              boxShadow: isMine(row, pr) ? "0 2px 0 0 var(--accent)" : undefined,
-            }}
-          />
-        );
-      })}
+    <span aria-hidden="true" className="flex shrink-0 items-center text-faint" style={{ width }}>
+      <span className="h-px flex-1 bg-line-2" />
+      <span className="-ml-px text-[9px] leading-none">▶</span>
     </span>
   );
 }
 
-/* ---------- C: Board ---------- */
+/* ---------- 1: Lanes ---------- */
 
-const BOARD_ORDER: ReviewStatusKind[] = [
+/** Fixed width so the boxes line up in columns: the trunk PR of every stack in one column. */
+const LANE_BOX = 208;
+
+/**
+ * A row for each stack: the title on the left, then one fixed-width box for
+ * each PR, joined by arrows, so position 1, 2, 3 line up down the page.
+ */
+function LaneRow({ row }: { row: Row }) {
+  return (
+    <RowShell row={row} className="flex min-w-max items-stretch gap-4 px-3 py-2.5 hover:bg-hover">
+      <div className="flex w-72 shrink-0 flex-col justify-center gap-1">
+        <RowTitle row={row} className="truncate font-medium" />
+        <div className="flex items-center gap-2 text-[12px] text-faint">
+          <StatusLabel row={row} className="font-medium" />
+          <span className="truncate">
+            · <When row={row} />
+          </span>
+        </div>
+        <div className="truncate text-[12px] text-faint">
+          {authorsOf(row).join(", ")}
+          {row.strata && <span> · {row.strata}</span>}
+        </div>
+      </div>
+      <div className="flex items-stretch">
+        {boxesOf(row).map((pr, i) => (
+          <div key={pr.number} className="flex items-stretch">
+            {i > 0 && <Joint />}
+            <LaneBox row={row} pr={pr} />
+          </div>
+        ))}
+      </div>
+    </RowShell>
+  );
+}
+
+function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
+  const kind = PR_KIND[prKind(pr)];
+  const review = reviewOf(pr);
+  const checks = checksOf(pr);
+  const mine = isMine(row, pr);
+  const done = pr.state !== "open";
+  return (
+    <div
+      title={boxTitle(row, pr)}
+      className={`flex flex-col justify-between gap-1 rounded-md border bg-raised px-2.5 py-1.5 text-[12px] ${
+        mine ? "border-accent-line" : "border-line"
+      } ${pr.draft ? "border-dashed" : ""} ${done ? "opacity-60" : ""}`}
+      style={{ width: LANE_BOX, boxShadow: `inset 0 2px 0 ${kind.color}` }}
+    >
+      <div className="flex items-center gap-1.5">
+        <span className="font-mono text-muted">
+          <PrLink repo={row.repo} number={pr.number} />
+        </span>
+        <span className={`min-w-0 flex-1 truncate ${done ? "line-through" : ""}`}>
+          {pr.title ?? ""}
+        </span>
+      </div>
+      <div className="flex items-center gap-2 text-[11px] text-muted">
+        <span style={{ color: review.color }}>
+          {review.mark} {review.label === "No review" ? "Review" : review.label.split(" ")[0]}
+        </span>
+        {checks && (
+          <span className="flex items-center gap-1">
+            <Dot color={checks.color} size={6} />
+            CI
+          </span>
+        )}
+        <span className="flex-1" />
+        {mine && <span className="font-medium text-accent">{mineWords(row).short}</span>}
+        {done && <span>{kind.label}</span>}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 2: Compact ---------- */
+
+/**
+ * One 36 px line for each stack: status, title, then small boxes with the
+ * PR number, a review mark and a CI dot, coloured along the top by state.
+ */
+function CompactRow({ row }: { row: Row }) {
+  return (
+    <RowShell row={row} className="flex min-w-max items-center gap-3 px-3 py-1.5 hover:bg-hover">
+      <span className="flex w-5 shrink-0 justify-center" title={row.status?.detail}>
+        {row.status && <Dot color={STATUS_COLOR[row.status.kind]} size={8} />}
+      </span>
+      <div className="w-80 min-w-0 shrink-0">
+        <RowTitle row={row} className="truncate font-medium text-[13px]" />
+        <div className="truncate text-[11px] text-faint">
+          {row.status?.label} · {authorsOf(row).join(", ")} · <When row={row} />
+        </div>
+      </div>
+      <div className="flex items-center gap-1">
+        {boxesOf(row).map((pr) => (
+          <CompactBox key={pr.number} row={row} pr={pr} />
+        ))}
+      </div>
+      <span className="flex-1" />
+      {row.strata && <span className="pill h-[18px] px-1.5 text-[11px]">{row.strata}</span>}
+      <GitHubButton row={row} />
+    </RowShell>
+  );
+}
+
+function CompactBox({ row, pr }: { row: Row; pr: PathPr }) {
+  const kind = PR_KIND[prKind(pr)];
+  const review = reviewOf(pr);
+  const checks = checksOf(pr);
+  const mine = isMine(row, pr);
+  const done = pr.state !== "open";
+  return (
+    <a
+      href={prUrl(row.repo, pr.number)}
+      target="_blank"
+      rel="noreferrer"
+      title={boxTitle(row, pr)}
+      className={`inline-flex h-7 w-[76px] items-center gap-1 rounded border bg-raised px-1.5 font-mono text-[11px] hover:text-text ${
+        mine ? "border-accent-line text-text" : "border-line text-muted"
+      } ${pr.draft ? "border-dashed" : ""} ${done ? "line-through opacity-55" : ""}`}
+      style={{ boxShadow: `inset 0 2px 0 ${kind.color}` }}
+    >
+      #{pr.number}
+      <span className="flex-1" />
+      <span style={{ color: review.color }}>{review.mark}</span>
+      <Dot color={checks?.color ?? "var(--line-2)"} size={6} />
+    </a>
+  );
+}
+
+/* ---------- 3: Cards ---------- */
+
+/**
+ * A card for each stack: a header line, then the PRs as equal boxes across
+ * the full width, each with its title, review, CI, author and age.
+ */
+function CardRow({ row }: { row: Row }) {
+  const boxes = boxesOf(row);
+  return (
+    <RowShell
+      row={row}
+      className="rounded-lg border border-line bg-raised p-3 transition-colors hover:border-line-2"
+    >
+      <div className="mb-2.5 flex items-center gap-3">
+        <RowTitle row={row} className="min-w-0 truncate font-medium" />
+        <StatusLabel row={row} className="shrink-0 text-[12px]" />
+        <span className="flex-1" />
+        <span className="shrink-0 text-[12px] text-muted">
+          <When row={row} />
+        </span>
+        {row.strata && <span className="pill h-[18px] px-1.5 text-[11px]">{row.strata}</span>}
+        <GitHubButton row={row} />
+      </div>
+      <div className="flex items-stretch overflow-x-auto">
+        {boxes.map((pr, i) => (
+          <div key={pr.number} className="flex min-w-[200px] max-w-[440px] flex-1 items-stretch">
+            {i > 0 && <Joint width={18} />}
+            <CardBox row={row} pr={pr} position={i + 1} total={boxes.length} />
+          </div>
+        ))}
+      </div>
+    </RowShell>
+  );
+}
+
+function CardBox({
+  row,
+  pr,
+  position,
+  total,
+}: {
+  row: Row;
+  pr: PathPr;
+  position: number;
+  total: number;
+}) {
+  const kind = PR_KIND[prKind(pr)];
+  const review = reviewOf(pr);
+  const checks = checksOf(pr);
+  const mine = isMine(row, pr);
+  const done = pr.state !== "open";
+  return (
+    <div
+      title={boxTitle(row, pr)}
+      className={`flex min-w-0 flex-1 flex-col gap-1.5 rounded-md border p-2.5 text-[12px] ${
+        mine ? "border-accent-line bg-accent-soft" : "border-line bg-surface"
+      } ${pr.draft ? "border-dashed" : ""}`}
+    >
+      <div className="flex items-center gap-1.5 text-[11px] text-faint">
+        <span className="font-mono text-muted">
+          <PrLink repo={row.repo} number={pr.number} />
+        </span>
+        {total > 1 && (
+          <span>
+            {position}/{total}
+          </span>
+        )}
+        <span className="flex-1" />
+        {mine && <span className="font-medium text-accent">{mineWords(row).long}</span>}
+        <span style={{ color: kind.color }}>{kind.label}</span>
+      </div>
+      <p className={`line-clamp-2 leading-snug ${done ? "text-faint line-through" : "text-text"}`}>
+        {pr.title ?? `#${pr.number}`}
+      </p>
+      <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
+        <span style={{ color: review.color }}>
+          {review.mark} {review.label}
+        </span>
+        {checks && (
+          <span className="flex items-center gap-1">
+            <Dot color={checks.color} size={6} />
+            {checks.label}
+          </span>
+        )}
+        <span className="flex-1" />
+        <span className="text-faint">
+          {pr.author}
+          {pr.createdAt && ` · ${ago(pr.createdAt)}`}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 4: Status groups ---------- */
+
+const GROUP_ORDER: ReviewStatusKind[] = [
   "needs-you",
   "changes-requested",
   "checks-failed",
@@ -357,45 +496,29 @@ const BOARD_ORDER: ReviewStatusKind[] = [
 ];
 
 /**
- * Tiles grouped by status, in the order you act on them: one column for
- * each status, headed by its count. Each tile shows every PR as a chip with
- * its own review and check marks.
+ * Rows grouped under their status, in the order you act on them. Each box is
+ * tinted by its own PR's state, so the PR that holds a stack up stands out.
  */
-function Board({ rows }: { rows: Row[] }) {
-  const groups = BOARD_ORDER.map((kind) => ({
+function StatusGroups({ rows }: { rows: Row[] }) {
+  const groups = GROUP_ORDER.map((kind) => ({
     kind,
     label: rows.find((row) => row.status?.kind === kind)?.status?.label ?? "",
     rows: rows.filter((row) => row.status?.kind === kind),
   })).filter((g) => g.rows.length > 0);
   const none = rows.filter((row) => !row.status);
   if (none.length > 0) groups.push({ kind: "needs-review", label: "No status", rows: none });
-  // One status: a plain grid. More: one column for each status, like a board.
-  const lanes = groups.length > 1;
   return (
-    <div
-      className={lanes ? "grid gap-3 overflow-x-auto pb-1" : "grid"}
-      style={lanes ? { gridAutoFlow: "column", gridAutoColumns: "minmax(200px, 1fr)" } : undefined}
-    >
+    <div className="grid gap-4">
       {groups.map((group) => (
-        <div
-          key={group.label}
-          className={lanes ? "flex flex-col gap-2 rounded-lg bg-hover p-2" : "grid gap-2"}
-        >
-          <h3
-            className={`flex items-center gap-2 px-1 font-medium text-[12px] ${TONE[group.kind]}`}
-          >
-            <StatusDot kind={group.kind} />
+        <div key={group.label} className="grid gap-1.5">
+          <h3 className={`flex items-center gap-2 font-medium text-[12px] ${TONE[group.kind]}`}>
+            <Dot color={STATUS_COLOR[group.kind]} size={8} />
             {group.label}
             <span className="text-faint">{group.rows.length}</span>
           </h3>
-          <div
-            className="grid gap-2"
-            style={
-              lanes ? undefined : { gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))" }
-            }
-          >
+          <div className="list overflow-x-auto">
             {group.rows.map((row) => (
-              <BoardTile key={row.key} row={row} />
+              <TintRow key={row.key} row={row} />
             ))}
           </div>
         </div>
@@ -404,192 +527,66 @@ function Board({ rows }: { rows: Row[] }) {
   );
 }
 
-function BoardTile({ row }: { row: Row }) {
-  const kind = row.status?.kind;
-  const tint = kind
-    ? `color-mix(in srgb, ${STATUS_COLOR[kind]} 7%, var(--raised))`
-    : "var(--raised)";
-  const edge = kind ? `color-mix(in srgb, ${STATUS_COLOR[kind]} 30%, var(--line))` : "var(--line)";
-  const opened = openedOf(row);
+function TintRow({ row }: { row: Row }) {
   return (
-    <TileShell
-      row={row}
-      className="flex flex-col gap-2 rounded-lg border p-3 hover:brightness-[0.98]"
-      style={{ background: tint, borderColor: edge }}
-    >
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <TileTitle row={row} className="line-clamp-2 font-medium text-[14px] leading-snug" />
-          <p className="mt-0.5 truncate text-[12px] text-faint">
-            {row.repo}
-            {row.note && <span className="ml-2 text-muted">{row.note}</span>}
-          </p>
+    <RowShell row={row} className="flex min-w-max items-center gap-3 px-3 py-2 hover:bg-hover">
+      <div className="w-64 min-w-0 shrink-0">
+        <RowTitle row={row} className="truncate font-medium text-[13px]" />
+        <div className="truncate text-[11px] text-faint">
+          {authorsOf(row).join(", ")} · <When row={row} />
+          {row.strata && ` · ${row.strata}`}
         </div>
-        <GitHubButton row={row} />
       </div>
-      <div className="flex flex-wrap gap-1" title={row.status?.detail}>
-        {tipFirst(row).map((pr) => (
-          <PrChip key={pr.number} row={row} pr={pr} />
+      <div className="flex items-center">
+        {boxesOf(row).map((pr, i) => (
+          <div key={pr.number} className="flex items-center">
+            {i > 0 && <Joint width={10} />}
+            <TintBox row={row} pr={pr} />
+          </div>
         ))}
       </div>
-      <div className="flex items-center gap-2 text-[12px] text-muted">
-        <Authors names={authorsOf(row)} max={2} />
-        <span className="truncate">
-          {row.requested ? (
-            <span title={row.requested.detail}>asked {ago(row.requested.at)}</span>
-          ) : opened ? (
-            <span title={opened}>{ago(opened)}</span>
-          ) : null}
-        </span>
-        <span className="flex-1" />
-        {row.strata && <span className="text-faint">{row.strata}</span>}
-      </div>
-    </TileShell>
+      <span className="flex-1" />
+      <GitHubButton row={row} />
+    </RowShell>
   );
 }
 
-/** "#12 ✓ ●": the number, then its review and checks as marks. */
-function PrChip({ row, pr }: { row: Row; pr: PathPr }) {
+function TintBox({ row, pr }: { row: Row; pr: PathPr }) {
+  const kind = PR_KIND[prKind(pr)];
+  const review = reviewOf(pr);
+  const checks = checksOf(pr);
   const mine = isMine(row, pr);
-  const review =
-    pr.review === "approved" || pr.latestReview === "approved"
-      ? { mark: "✓", color: "var(--add)", text: "approved" }
-      : pr.review === "changes-requested"
-        ? { mark: "✕", color: "var(--del)", text: "changes requested" }
-        : null;
-  const checks =
-    pr.checks === "success"
-      ? { color: "var(--add)", text: "checks pass" }
-      : pr.checks === "failure"
-        ? { color: "var(--del)", text: "checks fail" }
-        : pr.checks === "pending"
-          ? { color: "var(--chg)", text: "checks running" }
-          : null;
-  const done = pr.state !== "open";
-  const words = [
-    done ? pr.state : pr.draft ? "draft" : null,
-    review?.text,
-    checks?.text,
-    mine ? "yours" : null,
-  ].filter(Boolean);
   return (
     <a
       href={prUrl(row.repo, pr.number)}
       target="_blank"
       rel="noreferrer"
-      title={`#${pr.number}${pr.title ? ` ${pr.title}` : ""}${words.length ? ` (${words.join(", ")})` : ""}`}
-      className={`inline-flex h-[22px] items-center gap-1 rounded-md border bg-raised px-1.5 font-mono text-[11px] hover:text-text ${
-        mine ? "border-accent-line text-text" : "border-line text-muted"
-      } ${done ? "line-through opacity-60" : ""} ${pr.draft ? "border-dashed" : ""}`}
-    >
-      #{pr.number}
-      {review && <span style={{ color: review.color }}>{review.mark}</span>}
-      {checks && (
-        <span
-          aria-hidden="true"
-          className="inline-block size-1.5 rounded-full"
-          style={{ background: checks.color }}
-        />
-      )}
-    </a>
-  );
-}
-
-/* ---------- D: Strata ---------- */
-
-/** How many bands a tile shows before "and N more". */
-const BANDS = 5;
-
-/**
- * Wide tiles with the stack drawn as layers, tip on top: one band for each
- * PR with its title and state, your PRs marked in the accent.
- */
-function StrataTile({ row }: { row: Row }) {
-  const prs = tipFirst(row);
-  const shown = prs.slice(0, BANDS);
-  const opened = openedOf(row);
-  return (
-    <TileShell
-      row={row}
-      className="flex flex-col rounded-xl border border-line bg-raised hover:border-line-2"
-    >
-      <div className="flex items-start gap-2 px-4 pt-3.5 pb-3">
-        <div className="min-w-0 flex-1">
-          <div className="mb-1 flex items-center gap-2 text-[12px]">
-            {row.status && (
-              <span
-                className={`flex items-center gap-1.5 font-medium ${TONE[row.status.kind]}`}
-                title={row.status.detail}
-              >
-                <StatusDot kind={row.status.kind} />
-                {row.status.label}
-              </span>
-            )}
-            {row.strata && <span className="text-faint">· {row.strata}</span>}
-          </div>
-          <TileTitle row={row} className="line-clamp-2 font-semibold text-[15px] leading-snug" />
-        </div>
-        <GitHubButton row={row} />
-      </div>
-      <ol className="mx-3 grid gap-[3px]">
-        {shown.map((pr, i) => (
-          <Band key={pr.number} row={row} pr={pr} depth={i} />
-        ))}
-        {prs.length > BANDS && (
-          <li className="px-2 py-0.5 text-[11px] text-faint">
-            and {prs.length - BANDS} more below
-          </li>
-        )}
-      </ol>
-      <div className="mt-auto flex items-center gap-2 px-4 pt-3 pb-3 text-[12px] text-muted">
-        <Authors names={authorsOf(row)} />
-        <span className="truncate font-mono text-faint">{row.repo}</span>
-        <span className="flex-1" />
-        <span className="shrink-0">
-          {row.requested ? (
-            <span title={row.requested.detail}>asked {ago(row.requested.at)}</span>
-          ) : opened ? (
-            <span title={opened}>opened {ago(opened)}</span>
-          ) : null}
-        </span>
-      </div>
-    </TileShell>
-  );
-}
-
-function Band({ row, pr, depth }: { row: Row; pr: PathPr; depth: number }) {
-  const kind = PR_KIND[prKind(pr)];
-  const mine = isMine(row, pr);
-  const done = pr.state !== "open";
-  return (
-    <li
-      className="flex h-7 items-center gap-2 overflow-hidden rounded-[5px] pr-2 text-[12px]"
+      title={boxTitle(row, pr)}
+      className={`flex h-[42px] w-[132px] flex-col justify-center rounded-md border px-2 text-[11px] hover:brightness-95 ${
+        pr.draft ? "border-dashed" : ""
+      }`}
       style={{
-        background: `color-mix(in srgb, ${kind.color} ${done ? 6 : 11}%, var(--raised))`,
-        boxShadow: `inset 3px 0 0 ${mine ? "var(--accent)" : kind.color}`,
-        // Each layer down sits a little wider, like rock strata.
-        marginRight: Math.max(0, 8 - depth * 2),
-        marginLeft: Math.max(0, 8 - depth * 2),
+        background: `color-mix(in srgb, ${kind.color} 12%, var(--raised))`,
+        borderColor: mine ? "var(--accent)" : `color-mix(in srgb, ${kind.color} 35%, var(--line))`,
       }}
-      title={`#${pr.number}: ${kind.label}${mine ? " (yours)" : ""}`}
     >
-      <span className="w-12 shrink-0 pl-3 font-mono text-muted">
-        <PrLink repo={row.repo} number={pr.number} />
+      <span className="flex items-center gap-1 font-mono text-text">
+        #{pr.number}
+        <span className="flex-1" />
+        {mine && <span className="font-sans font-medium text-accent">{mineWords(row).short}</span>}
+        <span style={{ color: review.color }}>{review.mark}</span>
+        <Dot color={checks?.color ?? "var(--line-2)"} size={6} />
       </span>
-      <span className={`min-w-0 flex-1 truncate ${done ? "text-faint line-through" : "text-text"}`}>
-        {pr.title ?? ""}
-      </span>
-      {mine && <span className="shrink-0 font-medium text-[11px] text-accent">You</span>}
-      <span className="shrink-0 text-[11px]" style={{ color: kind.color }}>
+      <span className="truncate" style={{ color: kind.color }}>
         {kind.label}
       </span>
-    </li>
+    </a>
   );
 }
 
 /* ---------- Switch ---------- */
 
-/** Table or one of the four grids; a dev toggle while the grids are on trial. */
+/** The table or one of the four row designs; a dev toggle while they're on trial. */
 export function LayoutSwitch({
   layout,
   onChange,
@@ -599,7 +596,7 @@ export function LayoutSwitch({
 }) {
   return (
     <fieldset
-      aria-label="Home layout"
+      aria-label="Layout"
       className="inline-flex h-8 items-center rounded-md border border-line p-0.5"
     >
       {LAYOUTS.map((l) => (

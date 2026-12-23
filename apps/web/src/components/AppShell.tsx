@@ -150,10 +150,10 @@ export function Breadcrumb({ items }: { items: Array<{ label: string; href?: str
 /** The sidebar of the pages outside a Change: Changes, then the repos reviewed. */
 export function HomeNav({
   current,
-  page = "changes",
+  page = "review",
 }: {
   current: string | null;
-  page?: "changes" | "reviewed" | "usage" | "settings";
+  page?: "review" | "yours" | "reviewed" | "usage" | "settings";
 }) {
   const changes = useQuery({ queryKey: ["changes"], queryFn: api.changes });
   const repos = [
@@ -164,10 +164,14 @@ export function HomeNav({
       <Link
         href="/"
         className="nrow"
-        aria-current={current === null && page === "changes" ? "page" : undefined}
+        aria-current={current === null && page === "review" ? "page" : undefined}
       >
         <Icon name="review" />
-        <span className="nl">Changes</span>
+        <span className="nl">To review</span>
+      </Link>
+      <Link href="/yours" className="nrow" aria-current={page === "yours" ? "page" : undefined}>
+        <Icon name="pr" />
+        <span className="nl">Your PRs</span>
       </Link>
       <Link
         href="/reviewed"

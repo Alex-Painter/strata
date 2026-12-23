@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Route, Switch } from "wouter";
 import { api, HttpError } from "./lib/api";
 import { readStaticReport } from "./lib/static-report";
-import { ChangesPage } from "./pages/ChangesPage";
+import { ChangesPage, YoursPage } from "./pages/ChangesPage";
 import { ReviewedPage } from "./pages/ReviewedPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SignInPage } from "./pages/SignInPage";
@@ -32,6 +32,7 @@ function ServerApp() {
   return (
     <Switch>
       <Route path="/" component={() => <ChangesPage me={me.data} />} />
+      <Route path="/yours">{() => <YoursPage me={me.data} />}</Route>
       <Route path="/reviewed">{() => <ReviewedPage me={me.data} />}</Route>
       <Route path="/settings">{() => <SettingsPage me={me.data} />}</Route>
       <Route path="/usage">{() => <UsagePage me={me.data} />}</Route>

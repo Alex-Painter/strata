@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ChangesPage, ranges, requestedOf } from "./ChangesPage";
+import { ChangesPage, ranges, requestedOf, YoursPage } from "./ChangesPage";
 
 const change = (id: string, fields: Partial<ChangeSummary>): ChangeSummary => ({
   id,
@@ -75,6 +75,7 @@ const stack = (root: number, prs: StackPrSummary[]) =>
     root,
     prs,
     defaultPath: prs.map((pr) => pr.number),
+    paths: [prs.map((pr) => pr.number)],
     updatedAt: seenAt,
   }) as unknown as StackSummary;
 const stacks = {
@@ -146,20 +147,21 @@ afterEach(() => {
 
 const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
-it("splits Changes by what they ask of you, lists the repo's other stacks, and searches on request", async () => {
+/** Renders a page and gives helpers to read its sections. */
+async function show(page: "review" | "yours") {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
+  const me = { login: "alex", name: null, avatarUrl: null };
   act(() =>
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <ChangesPage me={{ login: "alex", name: null, avatarUrl: null }} />
+        {page === "review" ? <ChangesPage me={me} /> : <YoursPage me={me} />}
       </QueryClientProvider>,
     ),
   );
   await flush();
   await flush();
-
   const section = (heading: string) =>
     container.querySelector(`section[aria-labelledby="${heading}"]`) as HTMLElement;
   const rows = (heading: string) =>
@@ -167,6 +169,11 @@ it("splits Changes by what they ask of you, lists the repo's other stacks, and s
       tr.querySelector("a")?.getAttribute("href"),
       tr.textContent,
     ]);
+  return { container, root, section, rows };
+}
+
+it("lists what waits on your review and what you added, and searches on request", async () => {
+  const { container, root, section, rows } = await show("review");
 
   const waiting = section("waiting-h");
   expect(rows("waiting-h")).toHaveLength(1);
@@ -205,33 +212,9 @@ it("splits Changes by what they ask of you, lists the repo's other stacks, and s
   // #20's stack has a Change you added, so it's listed there, not with the others.
   expect(rows("added-h").map(([href]) => href)).toEqual(["/changes/20"]);
 
-  // Your own PRs: #50 and #51 as one stack row, then #60 alone.
-  const yours = rows("yours-h");
-  expect(yours).toHaveLength(2);
-  expect(yours[0]?.[0]).toBe("/repos/acme/app#stack-50");
-  expect(yours[0]?.[1]).toContain("1–2/2");
-  // The stack as bars, tip on top: both of #50's stack are yours.
-  const glyph = section("yours-h").querySelector("tbody tr td:nth-child(3) [aria-hidden]");
-  expect(glyph?.children).toHaveLength(2);
-  expect(glyph?.querySelectorAll("[data-mine]")).toHaveLength(2);
-  expect(yours[0]?.[1]).toContain("Not analysed");
-  expect(yours[1]?.[1]).toContain("My PR 60");
-  expect(yours[1]?.[1]).toContain("Draft");
-  expect(section("yours-h").querySelector("tbody tr:last-child a")?.getAttribute("href")).toBe(
-    "https://github.com/acme/app/pull/60",
-  );
-  // No review requests here, so no Requested column.
-  expect(section("yours-h").textContent).not.toContain("Requested");
-  const others = rows("others-acme-app");
-  expect(others.map(([href]) => href)).toEqual(["/repos/acme/app#stack-30"]);
-  expect(others[0]?.[1]).toContain("Not analysed");
-  expect(others[0]?.[1]).toContain("kim, sam");
-  expect(others[0]?.[1]).toContain("Needs review");
-  expect(others[0]?.[1]).toContain("–/2");
-  const github = section("others-acme-app").querySelector('a[aria-label="Open #30 on GitHub"]');
-  expect(github?.getAttribute("href")).toBe("https://github.com/acme/app/pull/30");
-  expect(github?.getAttribute("target")).toBe("_blank");
-  expect(section("others-acme-app").textContent).toContain("Checking for updates");
+  // Your own PRs and the repo's other stacks are on other pages.
+  expect(section("yours-h")).toBeNull();
+  expect(container.textContent).not.toContain("Other stacks");
 
   // #3 asks only acme/backend, one of your teams: the toggle hides it.
   const teams = [...waiting.querySelectorAll("label")]
@@ -252,6 +235,28 @@ it("splits Changes by what they ask of you, lists the repo's other stacks, and s
   expect(posts).toEqual(["/api/assigned/search"]);
   expect(waiting.textContent).toContain("Searching acme/app");
 
+  act(() => root.unmount());
+});
+
+it("lists your own PRs with their stacks on their own page", async () => {
+  const { root, section, rows } = await show("yours");
+  // Your own PRs: #50 and #51 as one stack row, then #60 alone.
+  const yours = rows("yours-h");
+  expect(yours).toHaveLength(2);
+  expect(yours[0]?.[0]).toBe("/repos/acme/app#stack-50");
+  expect(yours[0]?.[1]).toContain("1–2/2");
+  // The stack as bars, tip on top: both of #50's stack are yours.
+  const glyph = section("yours-h").querySelector("tbody tr td:nth-child(3) [aria-hidden]");
+  expect(glyph?.children).toHaveLength(2);
+  expect(glyph?.querySelectorAll("[data-mine]")).toHaveLength(2);
+  expect(yours[0]?.[1]).toContain("Not analysed");
+  expect(yours[1]?.[1]).toContain("My PR 60");
+  expect(yours[1]?.[1]).toContain("Draft");
+  expect(section("yours-h").querySelector("tbody tr:last-child a")?.getAttribute("href")).toBe(
+    "https://github.com/acme/app/pull/60",
+  );
+  // No review requests here, so no Requested column.
+  expect(section("yours-h").textContent).not.toContain("Requested");
   // Selecting a lone PR of yours makes its Change.
   const lone = [...section("yours-h").querySelectorAll("tbody button")].find(
     (b) => b.textContent === "My PR 60",
@@ -300,12 +305,12 @@ it("filters every list by PR number or by text", async () => {
   type("#21");
   expect(shown()).toEqual(["/changes/20"]);
   expect(section("waiting-h").textContent).toContain("Nothing matches your search.");
-  type("31");
-  expect(shown()).toEqual(["/repos/acme/app#stack-30"]);
+  type("#3");
+  expect(shown()).toEqual(["/changes/3"]);
 
   // Text matches titles and authors, without regard to case.
-  type("KIM");
-  expect(shown()).toEqual(["/repos/acme/app#stack-30"]);
+  type("SAM");
+  expect(shown()).toEqual(["/changes/3"]);
   type("change 20");
   expect(shown()).toEqual(["/changes/20"]);
 
@@ -314,8 +319,7 @@ it("filters every list by PR number or by text", async () => {
     box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
   expect(box.value).toBe("");
-  expect(shown()).toContain("/changes/3");
-  expect(shown()).toContain("/repos/acme/app#stack-30");
+  expect(shown()).toEqual(["/changes/3", "/changes/20"]);
   act(() => root.unmount());
 });
 
