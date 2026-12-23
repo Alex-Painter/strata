@@ -3,6 +3,7 @@ import type { ChangeInput, ChangeReport, PrIndex, RepoRef } from "@strata/core";
 import type { CreateEngine, EngineConfig } from "./api.js";
 import { runChat } from "./chat/chat.js";
 import { type ReadFile, resolveAnchors } from "./chat/context.js";
+import { runChatOnPlan } from "./chat/plan-chat.js";
 import { NotImplementedError } from "./errors.js";
 import { RepoCache } from "./git/cache.js";
 import { git } from "./git/run.js";
@@ -42,7 +43,7 @@ export const createEngine: CreateEngine = (config) => {
   );
   if (runLlm?.claudeCode)
     config.log?.(
-      `Claude plan backend on: layers and summaries run through the local Claude Code${runLlm.client ? ", with the API key as fallback" : ""}`,
+      `Claude plan backend on: layers, summaries and Ask run through the local Claude Code${runLlm.client ? ", with the API key as fallback" : ""}`,
     );
 
   return {
@@ -138,12 +139,7 @@ export const createEngine: CreateEngine = (config) => {
       const { report } = request;
       const repo = reportRepo(report);
       const settings = await loadRepoSettings(config.dataDir, repo);
-      if (!runLlm?.client)
-        throw new ChatUnavailableError(
-          runLlm
-            ? "Ask needs an Anthropic API key. The Claude plan backend does not run Ask yet."
-            : "Strata does not have an Anthropic API key.",
-        );
+      if (!runLlm) throw new ChatUnavailableError("Strata does not have an Anthropic API key.");
       if (!settings.sendCodeToAnthropic) {
         throw new ChatUnavailableError(
           `The settings of ${repo} do not let Strata send its code to Claude.`,
@@ -166,8 +162,7 @@ export const createEngine: CreateEngine = (config) => {
         config.log?.(`Cannot read the PR descriptions of ${repo}: ${String(error)}`);
         return null;
       });
-      yield* runChat({
-        client: runLlm.client,
+      const chatRun = {
         model: runLlm.models.chat,
         recordUsage: tagUsage(runLlm, {
           repo,
@@ -180,18 +175,41 @@ export const createEngine: CreateEngine = (config) => {
         anchors: await resolveAnchors(report, request.anchors, readFile),
         tools: {
           readFile,
-          readPrFile: async (pr, path, side) => {
+          readPrFile: async (pr: number, path: string, side: "base" | "head") => {
             const at = partRevision(report, pr, side);
             return at ? showFile(gitDir, at, path) : null;
           },
-          search: async (text, pr) => {
+          search: async (text: string, pr?: number) => {
             const at = pr === undefined ? head : partRevision(report, pr, "head");
             return at ? grep(gitDir, at, text) : "";
           },
           readPr,
         },
         ...(request.signal ? { signal: request.signal } : {}),
-      });
+      };
+      if (runLlm.claudeCode) {
+        // On the Claude plan. A failure before the first word falls back to the API key.
+        let started = false;
+        try {
+          for await (const chunk of runChatOnPlan({
+            ...chatRun,
+            ...(config.claudeCodePath ? { claudePath: config.claudeCodePath } : {}),
+          })) {
+            started = true;
+            yield chunk;
+          }
+          return;
+        } catch (error) {
+          if (started || request.signal?.aborted || !runLlm.client) throw error;
+          config.log?.(
+            `Claude Code failed, using the API key for Ask instead: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          yield { type: "status", text: "Claude plan unavailable, using the API key" };
+        }
+      }
+      if (!runLlm.client)
+        throw new ChatUnavailableError("Strata does not have an Anthropic API key.");
+      yield* runChat({ ...chatRun, client: runLlm.client });
     },
   };
 };

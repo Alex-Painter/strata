@@ -101,7 +101,7 @@ export function chatRoutes(deps: AppDeps) {
     const repo = report.change.repo;
     const name = repo.kind === "github" ? `${repo.owner}/${repo.name}` : null;
     if (!name) return c.json({ error: "Chat is available only for GitHub repos." }, 501);
-    if (!deps.config.anthropicApiKey) {
+    if (!deps.config.anthropicApiKey && deps.claude?.get() !== "subscription") {
       return c.json({ error: "Strata does not have an Anthropic API key." }, 403);
     }
     const settings = await loadRepoSettings(deps.config.dataDir, name).catch(() => null);

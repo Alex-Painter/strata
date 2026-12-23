@@ -195,6 +195,73 @@ function run(
   });
 }
 
+/**
+ * Starts `claude` and yields each line it prints, for `--output-format
+ * stream-json`. Throws ClaudeCodeError when it cannot start, stops with an
+ * error, or takes longer than `timeoutMs`.
+ */
+export async function* claudeCodeLines(
+  command: string,
+  args: string[],
+  stdin: string,
+  options: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number; signal?: AbortSignal },
+): AsyncIterable<string> {
+  const child = spawn(command, args, {
+    cwd: options.cwd,
+    env: options.env,
+    stdio: ["pipe", "pipe", "pipe"],
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+  const err: Buffer[] = [];
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill("SIGTERM");
+  }, options.timeoutMs);
+  let failed: Error | null = null;
+  const closed = new Promise<number | null>((resolve) => {
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      failed =
+        error.name === "AbortError"
+          ? error
+          : new ClaudeCodeError(
+              error.code === "ENOENT"
+                ? `Strata cannot find the ${command} command. Install Claude Code and sign in.`
+                : `Strata cannot start ${command}: ${error.message}`,
+            );
+      resolve(null);
+    });
+    child.on("close", (code) => resolve(code));
+  });
+  child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+  child.stdin.on("error", () => {});
+  child.stdin.end(stdin);
+  try {
+    let rest = "";
+    for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
+      rest += chunk.toString("utf8");
+      let end = rest.indexOf("\n");
+      while (end >= 0) {
+        const line = rest.slice(0, end).trim();
+        rest = rest.slice(end + 1);
+        if (line !== "") yield line;
+        end = rest.indexOf("\n");
+      }
+    }
+    if (rest.trim() !== "") yield rest.trim();
+    const code = await closed;
+    if (failed) throw failed;
+    if (timedOut) throw new ClaudeCodeError("Claude Code did not answer in time.");
+    if (code !== 0 && code !== null) {
+      const stderr = Buffer.concat(err).toString("utf8").trim().slice(0, 300);
+      throw new ClaudeCodeError(`Claude Code stopped with code ${code}: ${stderr || "no message"}`);
+    }
+  } finally {
+    clearTimeout(timer);
+    if (child.exitCode === null) child.kill("SIGTERM");
+  }
+}
+
 /** Whether the local Claude Code is there and signed in, from `claude auth status`. */
 export interface ClaudeCodeStatus {
   /** False when the command is not found or does not answer. */

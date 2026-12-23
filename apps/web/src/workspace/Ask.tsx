@@ -175,7 +175,7 @@ export function Ask({
   if (settings.data && !settings.data.claudeAvailable) {
     return (
       <p className="text-muted">
-        Strata does not have an Anthropic API key. Thus Claude cannot answer questions.
+        Strata has no Anthropic API key or Claude plan, so Ask is off.
       </p>
     );
   }

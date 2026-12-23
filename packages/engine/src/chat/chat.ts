@@ -28,7 +28,7 @@ import { digest, findHunk, hunkIds, hunkText, type ReadFile } from "./context.js
 /** Increase when the prompt or the tools change. */
 export const CHAT_PROMPT_VERSION = 5;
 /** Tool calls for one question. Past it, Claude is told to answer with what it has. */
-const MAX_TOOL_CALLS = 8;
+export const MAX_TOOL_CALLS = 8;
 /** Lines of a file returned by one read. */
 const READ_LINES = 400;
 /** Characters of one tool result. */
@@ -74,7 +74,7 @@ export interface ChatRun {
   signal?: AbortSignal;
 }
 
-const SYSTEM = `You help a person review a code change in Strata. A Change is one feature that can span a stack of pull requests. The person reads the whole-stack diff (all the PRs together) and each PR's own diff.
+export const SYSTEM = `You help a person review a code change in Strata. A Change is one feature that can span a stack of pull requests. The person reads the whole-stack diff (all the PRs together) and each PR's own diff.
 
 The digest lists the hunks of the whole-stack diff. When a PR is not in the whole-stack diff, the digest lists the hunks of that PR's own diff. Read those with the \`pr\` option of the tools.
 
@@ -94,7 +94,7 @@ When the person asks for a comment on a PR, write it with \`draft_comment\`, one
 
 Write in plain, natural English. Keep answers short: a few sentences or a short list. Use Markdown. Put code symbols and paths in backticks.`;
 
-const TOOLS: Anthropic.Tool[] = [
+export const TOOLS: Anthropic.Tool[] = [
   {
     name: "read_hunk",
     description:
@@ -169,10 +169,7 @@ export async function* runChat(run: ChatRun): AsyncIterable<ChatChunk> {
   const { client, model, report, tools, signal } = run;
   const system: Anthropic.TextBlockParam[] = [
     { type: "text", text: SYSTEM },
-    {
-      type: "text",
-      text: `The Change, as Strata analysed it:\n\n${digest(report)}`,
-    },
+    { type: "text", text: digestText(report) },
     {
       type: "text",
       text: descriptionsText(run.descriptions),
@@ -191,13 +188,8 @@ export async function* runChat(run: ChatRun): AsyncIterable<ChatChunk> {
     ),
     { role: "user", content: userTurn(run.text, run.anchors) },
   ];
-  // What Claude read in this thread, so a comment is drafted only on code it read.
-  const read = new Set(
-    run.history.flatMap(({ message }) => (message.reads ?? []).flatMap(readPaths)),
-  );
+  const toolbox = chatToolbox(report, tools, run.history);
 
-  let calls = 0;
-  let drafts = 0;
   let wrote = false;
   let answer = "";
   let checked = false;
@@ -232,7 +224,7 @@ export async function* runChat(run: ChatRun): AsyncIterable<ChatChunk> {
     if (message.stop_reason === "refusal") throw new ClaudeError("Claude did not answer.");
     if (message.stop_reason !== "tool_use") {
       // An answer that says it read code, with no read behind it: one more round to read it.
-      if (checked || calls > 0 || !claimsRead(answer)) return;
+      if (checked || toolbox.calls() > 0 || !claimsRead(answer)) return;
       checked = true;
       yield { type: "status", text: "Checking the code" };
       messages.push({ role: "assistant", content: message.content });
@@ -244,51 +236,84 @@ export async function* runChat(run: ChatRun): AsyncIterable<ChatChunk> {
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const block of message.content) {
       if (block.type !== "tool_use") continue;
+      const input = (block.input ?? {}) as Record<string, unknown>;
+      if (toolbox.calls() < MAX_TOOL_CALLS)
+        yield { type: "status", text: statusOf(block.name, input) };
+      const done = await toolbox.call(block.name, input);
+      yield* done.chunks;
+      results.push({
+        type: "tool_result",
+        tool_use_id: block.id,
+        content: done.content,
+        ...(done.isError ? { is_error: true } : {}),
+      });
+    }
+    messages.push({ role: "user", content: results });
+  }
+}
+
+/** What one tool call gave: the result for Claude, and the reads or drafts to show. */
+export interface ToolOutcome {
+  content: string;
+  isError: boolean;
+  chunks: ChatChunk[];
+}
+
+/**
+ * Runs Ask's tools for one question, with its limits: at most MAX_TOOL_CALLS
+ * calls and MAX_DRAFTS comments, and a line comment only on a file read in
+ * this thread. The API loop and the Claude plan's MCP server both use it.
+ */
+export function chatToolbox(
+  report: ChangeReport,
+  tools: ChatTools,
+  history: ChatRun["history"],
+): { call(name: string, input: Record<string, unknown>): Promise<ToolOutcome>; calls(): number } {
+  // What Claude read in this thread, so a comment is drafted only on code it read.
+  const read = new Set(history.flatMap(({ message }) => (message.reads ?? []).flatMap(readPaths)));
+  let calls = 0;
+  let drafts = 0;
+  return {
+    calls: () => calls,
+    async call(name, input) {
       calls += 1;
       if (calls > MAX_TOOL_CALLS) {
-        results.push({
-          type: "tool_result",
-          tool_use_id: block.id,
-          is_error: true,
+        return {
           content: "The tool limit for this question is reached. Answer with what you have.",
-        });
-        continue;
+          isError: true,
+          chunks: [],
+        };
       }
-      const input = (block.input ?? {}) as Record<string, unknown>;
-      yield { type: "status", text: statusOf(block.name, input) };
       try {
-        if (block.name === "draft_comment") {
+        if (name === "draft_comment") {
           drafts += 1;
           if (drafts > MAX_DRAFTS)
             throw new Error("The comment limit for this question is reached.");
           const draft = checkDraft(input, report, read);
-          yield { type: "draft", draft };
           const where = draft.path ? `${draft.path} line ${draft.line}` : "the PR as a whole";
-          results.push({
-            type: "tool_result",
-            tool_use_id: block.id,
+          return {
             content: `The comment is in the pending review of #${draft.pr}, on ${where}. The person decides to send it.`,
-          });
-          continue;
+            isError: false,
+            chunks: [{ type: "draft", draft }],
+          };
         }
-        const content = await runTool(block.name, input, report, tools);
-        const done = readOf(block.name, input, report);
-        if (done) {
-          for (const path of readPaths(done)) read.add(path);
-          yield { type: "read", read: done };
-        }
-        results.push({ type: "tool_result", tool_use_id: block.id, content: clip(content) });
+        const content = await runTool(name, input, report, tools);
+        const done = readOf(name, input, report);
+        if (done) for (const path of readPaths(done)) read.add(path);
+        return {
+          content: clip(content),
+          isError: false,
+          chunks: done ? [{ type: "read", read: done }] : [],
+        };
       } catch (error) {
-        results.push({
-          type: "tool_result",
-          tool_use_id: block.id,
-          is_error: true,
+        return {
           content: error instanceof Error ? error.message : String(error),
-        });
+          isError: true,
+          chunks: [],
+        };
       }
-    }
-    messages.push({ role: "user", content: results });
-  }
+    },
+  };
 }
 
 /**
@@ -308,8 +333,13 @@ export function withCacheBreakpoint(messages: Anthropic.MessageParam[]): Anthrop
   return [...messages.slice(0, -1), { ...last, content: blocks }];
 }
 
+/** The report's digest, as the second part of the system prompt. */
+export function digestText(report: ChangeReport): string {
+  return `The Change, as Strata analysed it:\n\n${digest(report)}`;
+}
+
 /** The question, after the highlights it is about. */
-function userTurn(text: string, anchors: ResolvedAnchor[]): string {
+export function userTurn(text: string, anchors: ResolvedAnchor[]): string {
   if (anchors.length === 0) return text;
   const highlights = anchors.map((resolved) => {
     const quote = resolved.anchor.quote?.exact;
@@ -324,7 +354,7 @@ function userTurn(text: string, anchors: ResolvedAnchor[]): string {
   return `${highlights.join("\n\n")}\n\n${text}`;
 }
 
-function statusOf(name: string, input: Record<string, unknown>): string {
+export function statusOf(name: string, input: Record<string, unknown>): string {
   if (name === "read_hunk") return `Reading ${String(input.id)}`;
   if (name === "read_file") {
     const of = typeof input.pr === "number" ? ` of #${input.pr}` : "";
@@ -443,7 +473,7 @@ export function readsNote(reads: ChatRead[]): string {
   return `(Tool reads for this answer: ${list.join("; ")}.)`;
 }
 
-const READ_CHECK =
+export const READ_CHECK =
   "Strata note: your answer says that you read or will read code, but you made no tool call for this question. Call the tools now to read it. Then correct any claim that the code does not support.";
 
 /** Words that say the answer read code. */

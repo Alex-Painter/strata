@@ -67,9 +67,9 @@ export interface EngineConfig {
   /** Replaces the Anthropic client made from the key; tests pass a fake. */
   anthropicClient?: Anthropic;
   /**
-   * "subscription" sends the JSON questions (layers, summaries, the why) to the
-   * local Claude Code CLI, on the person's own Claude plan. Ask still uses the
-   * API key. For a local Strata only. Defaults to "api".
+   * "subscription" sends the JSON questions (layers, summaries, the why) and
+   * Ask to the local Claude Code CLI, on the person's own Claude plan, with the
+   * API key as the fallback. For a local Strata only. Defaults to "api".
    */
   claudeBackend?: "api" | "subscription";
   /** The `claude` command for the subscription backend. Defaults to `claude` on the PATH. */
