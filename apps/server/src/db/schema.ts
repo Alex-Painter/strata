@@ -220,8 +220,82 @@ export const prComments = sqliteTable(
     /** The review it went out in. */
     url: text("url"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    /** The review finding it was made from, in the latest round. */
+    findingId: text("finding_id"),
   },
-  (table) => [index("pr_comments_change_idx").on(table.changeId, table.pr)],
+  (table) => [
+    index("pr_comments_change_idx").on(table.changeId, table.pr),
+    index("pr_comments_finding_idx").on(table.findingId),
+  ],
+);
+
+/** One review run over a Change's path, and what it read. */
+export const reviewRounds = sqliteTable(
+  "review_rounds",
+  {
+    id: text("id").primaryKey(),
+    changeId: text("change_id")
+      .notNull()
+      .references(() => changes.id, { onDelete: "cascade" }),
+    /** 1 for the first review of the Change. */
+    number: integer("number").notNull(),
+    status: text("status", { enum: ["running", "done", "failed"] }).notNull(),
+    progress: text("progress"),
+    error: text("error"),
+    model: text("model").notNull().default(""),
+    /** The head reviewed, by PR number, as JSON. */
+    heads: text("heads").notNull().default("{}"),
+    /** ReviewSeen as JSON: the hunks and comments it read. */
+    seen: text("seen").notNull().default('{"hunks":[],"comments":[]}'),
+    /** SkippedPr[] as JSON. */
+    skipped: text("skipped").notNull().default("[]"),
+    /** LeftOut[] as JSON. */
+    leftOut: text("left_out").notNull().default("[]"),
+    /** string[] as JSON. */
+    notes: text("notes").notNull().default("[]"),
+    changed: text("changed"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+    /** The last time a run found nothing new since this round. */
+    checkedAt: integer("checked_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [index("review_rounds_change_idx").on(table.changeId)],
+);
+
+export const reviewFindings = sqliteTable(
+  "review_findings",
+  {
+    id: text("id").primaryKey(),
+    roundId: text("round_id")
+      .notNull()
+      .references(() => reviewRounds.id, { onDelete: "cascade" }),
+    /** Its place in the round's list. */
+    position: integer("position").notNull(),
+    label: text("label").notNull(),
+    pr: integer("pr").notNull(),
+    verdict: text("verdict", { enum: ["fix-now", "follow-up", "skip"] }).notNull(),
+    nature: text("nature", { enum: ["technical", "product"] }).notNull(),
+    status: text("status", { enum: ["new", "open", "fixed", "answered", "disputed"] }).notNull(),
+    statusNote: text("status_note"),
+    /** FindingLens[] as JSON. */
+    lenses: text("lenses").notNull(),
+    title: text("title").notNull(),
+    explanation: text("explanation").notNull(),
+    example: text("example").notNull(),
+    solution: text("solution").notNull(),
+    impact: text("impact").notNull(),
+    /** The comment a tick adds; an edited one comes back here when it is unticked. */
+    comment: text("comment").notNull(),
+    /** Null for a comment on the PR as a whole. */
+    path: text("path"),
+    line: integer("line"),
+    side: text("side", { enum: ["RIGHT", "LEFT"] }).notNull(),
+    commitOid: text("commit_oid"),
+    how: text("how", { enum: ["line", "near", "pr"] }).notNull(),
+    /** FindingAnchor as JSON: the hunk and line in the whole-stack diff. */
+    anchor: text("anchor").notNull(),
+  },
+  (table) => [index("review_findings_round_idx").on(table.roundId)],
 );
 
 export type User = typeof users.$inferSelect;
@@ -232,3 +306,5 @@ export type PrReviewRow = typeof prReviews.$inferSelect;
 export type ChatThreadRow = typeof chatThreads.$inferSelect;
 export type ChatMessageRow = typeof chatMessages.$inferSelect;
 export type PrCommentRow = typeof prComments.$inferSelect;
+export type ReviewRoundRow = typeof reviewRounds.$inferSelect;
+export type ReviewFindingRow = typeof reviewFindings.$inferSelect;

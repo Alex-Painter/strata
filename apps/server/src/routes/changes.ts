@@ -30,6 +30,7 @@ import { latestRun, runInfo } from "../runs.js";
 import { StackCache } from "../stack-cache.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { approvalRoutes } from "./approvals.js";
+import { reviewRunRoutes } from "./review-runs.js";
 import { reviewRoutes } from "./reviews.js";
 
 const CreateChange = z.object({
@@ -197,6 +198,7 @@ export function changeRoutes(deps: AppDeps) {
 
   app.route("/", approvalRoutes(deps, stackCache));
   app.route("/", reviewRoutes(deps));
+  app.route("/", reviewRunRoutes(deps));
 
   app.onError((error, c) => {
     if (

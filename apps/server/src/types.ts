@@ -7,6 +7,7 @@ import type { ServerConfig } from "./config.js";
 import type { Db } from "./db/client.js";
 import type { Jobs } from "./jobs.js";
 import type { PrStatusRefresher } from "./pr-status.js";
+import type { ReviewQueue } from "./review-queue.js";
 import type { RunQueue } from "./runs.js";
 import type { StackCache } from "./stack-cache.js";
 
@@ -29,6 +30,8 @@ export interface AppDeps {
   /** The engine that reads GitHub as this user. */
   engineFor: (userId: string) => Engine;
   runs: RunQueue;
+  /** Review runs; tests pass their own to wait for one. */
+  reviews?: ReviewQueue;
   /** Finds the Changes GitHub lists for the user. */
   assigned: AssignedSearch;
   /** For slow requests (the first read of a repo); tests pass a short wait. */

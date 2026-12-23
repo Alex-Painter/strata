@@ -4,7 +4,8 @@
  * own page, and it names the head commit in the report the person saw.
  *
  * GET  /changes/:id/approvals  what the Approve action can do for each PR on the path
- * POST /changes/:id/approve    { prs: [{ number, headOid }], stack? }
+ * POST /changes/:id/approve    { prs: [{ number, headOid, commentIds? }], stack? }: one
+ *                              approving review per PR, with that PR's own comments
  * POST /changes/:id/review     { pr, headOid, event, body, commentIds }: one review
  *                              with a summary, an event and the pending comments
  */
@@ -13,29 +14,32 @@ import {
   type ApproveResponse,
   type ApproveResult,
   approvalBlock,
-  approvalState,
-  type ChangeReport,
   type PathPr,
   type PrApproval,
-  REPORT_SCHEMA_VERSION,
   type ReviewComment,
   reviewActions,
   type SubmitReviewResponse,
 } from "@strata/core/model";
 import { GitHubError, type LivePrRead } from "@strata/engine";
-import { and, desc, eq, inArray } from "drizzle-orm";
-import type { Context } from "hono";
+import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { newId } from "../auth/crypto.js";
-import { type ChangeRow, changes, prComments, prReviews, reports } from "../db/schema.js";
+import { changes, type PrCommentRow, prComments, prReviews } from "../db/schema.js";
+import { readPath } from "../path-state.js";
 import type { StackCache } from "../stack-cache.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { COMMENT_CHARS, commentOf } from "./reviews.js";
 
 const Approve = z.object({
   prs: z
-    .array(z.object({ number: z.number().int().positive(), headOid: z.string().min(1) }))
+    .array(
+      z.object({
+        number: z.number().int().positive(),
+        headOid: z.string().min(1),
+        commentIds: z.array(z.string()).max(100).default([]),
+      }),
+    )
     .min(1)
     .max(100),
   stack: z.boolean().optional(),
@@ -55,20 +59,12 @@ const ACTION = {
   APPROVE: "approve",
 } as const;
 
-interface PathState {
-  row: ChangeRow;
-  repo: string;
-  /** The path's PRs read from GitHub now, bottom first. */
-  reads: LivePrRead[];
-  approvals: ApprovalsResponse;
-}
-
 export function approvalRoutes(deps: AppDeps, stackCache: StackCache) {
   const { db } = deps;
   const app = new Hono<AppEnv>();
 
   app.get("/changes/:id/approvals", async (c) => {
-    const found = await readPath(c);
+    const found = await readPath(deps, c);
     if ("error" in found) return c.json({ error: found.error }, found.status);
     return c.json<ApprovalsResponse>(found.approvals);
   });
@@ -83,10 +79,13 @@ export function approvalRoutes(deps: AppDeps, stackCache: StackCache) {
     }
     const parsed = Approve.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
-      return c.json({ error: "The body must be { prs: [{ number, headOid }], stack? }." }, 400);
+      return c.json(
+        { error: "The body must be { prs: [{ number, headOid, commentIds? }], stack? }." },
+        400,
+      );
     }
     const asked = parsed.data;
-    const found = await readPath(c);
+    const found = await readPath(deps, c);
     if ("error" in found) return c.json({ error: found.error }, found.status);
     const { row, repo, reads, approvals } = found;
     const byNumber = new Map(approvals.prs.map((pr) => [pr.number, pr]));
@@ -102,7 +101,8 @@ export function approvalRoutes(deps: AppDeps, stackCache: StackCache) {
         );
       }
     }
-    for (const { number, headOid } of asked.prs) {
+    const comments = new Map<number, PrCommentRow[]>();
+    for (const { number, headOid, commentIds } of asked.prs) {
       const pr = byNumber.get(number);
       if (!pr) return c.json({ error: `#${number} is not in this Change.` }, 400);
       if (headOid !== pr.analysedHead) {
@@ -113,6 +113,9 @@ export function approvalRoutes(deps: AppDeps, stackCache: StackCache) {
       }
       const block = approvalBlock(pr.state, number);
       if (block) return c.json({ error: block }, 409);
+      const pending = pendingComments(c.get("user").id, row.id, number, commentIds, headOid);
+      if ("error" in pending) return c.json({ error: pending.error }, 409);
+      comments.set(number, pending.rows);
     }
 
     const engine = deps.engineFor(c.get("user").id);
@@ -122,7 +125,20 @@ export function approvalRoutes(deps: AppDeps, stackCache: StackCache) {
       const read = reads.find((r) => r.pr.number === number) as LivePrRead;
       const commit = pr.analysedHead as string;
       try {
-        const review = await engine.approvePr(read, commit);
+        const rows = comments.get(number) ?? [];
+        // With no comments the review has no body, as a plain approval on GitHub.
+        const review =
+          rows.length === 0
+            ? await engine.approvePr(read, commit)
+            : {
+                ...(await engine.submitReview(read, {
+                  event: "APPROVE",
+                  commitOid: commit,
+                  ...reviewParts("", rows),
+                })),
+                commitOid: commit,
+              };
+        markPosted(rows, review.url);
         db.insert(prReviews)
           .values({
             id: newId("rev"),
@@ -147,7 +163,7 @@ export function approvalRoutes(deps: AppDeps, stackCache: StackCache) {
       }
     }
 
-    const after = await readPath(c);
+    const after = await readPath(deps, c);
     const fresh = "error" in after ? approvals : after.approvals;
     if (results.some((r) => r.ok)) {
       const userId = c.get("user").id;
@@ -173,7 +189,7 @@ export function approvalRoutes(deps: AppDeps, stackCache: StackCache) {
     }
     const asked = parsed.data;
     const user = c.get("user");
-    const found = await readPath(c);
+    const found = await readPath(deps, c);
     if ("error" in found) return c.json({ error: found.error }, found.status);
     const { row, repo, reads } = found;
     const pr = found.approvals.prs.find((p) => p.number === asked.pr);
@@ -190,46 +206,10 @@ export function approvalRoutes(deps: AppDeps, stackCache: StackCache) {
       return c.json({ error: actions.note ?? "GitHub does not take this review now." }, 409);
     }
 
-    const comments = asked.commentIds.length
-      ? db
-          .select()
-          .from(prComments)
-          .where(
-            and(
-              inArray(prComments.id, asked.commentIds),
-              eq(prComments.ownerId, user.id),
-              eq(prComments.changeId, row.id),
-              eq(prComments.pr, asked.pr),
-              eq(prComments.state, "pending"),
-            ),
-          )
-          .all()
-      : [];
-    if (comments.length !== new Set(asked.commentIds).size) {
-      return c.json({ error: "A comment is gone or already on GitHub. Open the page again." }, 409);
-    }
-    const stale = comments.find((cm) => cm.path !== null && cm.commitOid !== pr.analysedHead);
-    if (stale) {
-      return c.json(
-        {
-          error: `The comment on ${stale.path} line ${stale.line} is about an earlier run of #${asked.pr}. Remove it, or ask for it again.`,
-        },
-        409,
-      );
-    }
-    comments.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-    // GitHub's line comments need a path; comments on the PR as a whole go after the summary.
-    const body = [
-      asked.body.trim(),
-      ...comments.filter((cm) => cm.path === null).map((cm) => cm.body),
-    ]
-      .filter((part) => part !== "")
-      .join("\n\n");
-    const threads = comments.flatMap((cm) =>
-      cm.path !== null && cm.line !== null
-        ? [{ path: cm.path, line: cm.line, side: cm.side, body: cm.body }]
-        : [],
-    );
+    const pending = pendingComments(user.id, row.id, asked.pr, asked.commentIds, pr.analysedHead);
+    if ("error" in pending) return c.json({ error: pending.error }, 409);
+    const comments = pending.rows;
+    const { body, threads } = reviewParts(asked.body, comments);
     if (asked.event !== "APPROVE" && body === "" && threads.length === 0) {
       return c.json({ error: "Write a summary or add a comment first." }, 400);
     }
@@ -264,22 +244,12 @@ export function approvalRoutes(deps: AppDeps, stackCache: StackCache) {
         event: asked.event,
       })
       .run();
-    if (comments.length > 0) {
-      db.update(prComments)
-        .set({ state: "posted", url })
-        .where(
-          inArray(
-            prComments.id,
-            comments.map((cm) => cm.id),
-          ),
-        )
-        .run();
-    }
+    markPosted(comments, url);
     const posted: ReviewComment[] = comments.map((cm) =>
       commentOf({ ...cm, state: "posted", url }),
     );
 
-    const after = await readPath(c);
+    const after = await readPath(deps, c);
     const fresh = "error" in after ? found.approvals : after.approvals;
     keepReviews(user.id, repo, fresh);
     stackCache.expire({ userId: user.id, repo });
@@ -292,55 +262,51 @@ export function approvalRoutes(deps: AppDeps, stackCache: StackCache) {
     throw error;
   });
 
-  /** The Change, its latest report's path, and each PR on it as GitHub shows it now. */
-  async function readPath(
-    c: Context<AppEnv>,
-  ): Promise<PathState | { error: string; status: 404 | 409 }> {
-    const user = c.get("user");
-    const row = db
+  /** The pending comments asked for, oldest first, or why they cannot go in a review of this head. */
+  function pendingComments(
+    ownerId: string,
+    changeId: string,
+    pr: number,
+    ids: string[],
+    head: string,
+  ): { rows: PrCommentRow[] } | { error: string } {
+    if (ids.length === 0) return { rows: [] };
+    const rows = db
       .select()
-      .from(changes)
-      .where(and(eq(changes.id, c.req.param("id") as string), eq(changes.ownerId, user.id)))
-      .get();
-    if (!row) return { error: "Not found.", status: 404 };
-    const saved = db
-      .select()
-      .from(reports)
-      .where(and(eq(reports.changeId, row.id), eq(reports.schemaVersion, REPORT_SCHEMA_VERSION)))
-      .orderBy(desc(reports.createdAt), desc(reports.id))
-      .get();
-    const stack = saved ? (JSON.parse(saved.body) as ChangeReport).stack : null;
-    if (!stack) {
+      .from(prComments)
+      .where(
+        and(
+          inArray(prComments.id, ids),
+          eq(prComments.ownerId, ownerId),
+          eq(prComments.changeId, changeId),
+          eq(prComments.pr, pr),
+          eq(prComments.state, "pending"),
+        ),
+      )
+      .all();
+    if (rows.length !== new Set(ids).size) {
+      return { error: "A comment is gone or already on GitHub. Open the page again." };
+    }
+    const stale = rows.find((cm) => cm.path !== null && cm.commitOid !== head);
+    if (stale) {
       return {
-        error: "Strata has no report of this Change. Wait for the run to end.",
-        status: 409,
+        error: `The comment on ${stale.path} line ${stale.line} is about an earlier run of #${pr}. ${stale.findingId ? "Review the new commits to move it, or remove it." : "Remove it, or ask for it again."}`,
       };
     }
-    const heads = new Map(stack.nodes.map((node) => [node.pr.number, node.pr.headOid]));
-    const engine = deps.engineFor(user.id);
-    const reads = await Promise.all(
-      stack.selectedPath.map((number) => engine.readPr(row.repo, number)),
-    );
-    const viewer = reads[0]?.viewer ?? user.login;
-    return {
-      row,
-      repo: row.repo,
-      reads,
-      approvals: {
-        viewer,
-        prs: reads.map(({ pr }) => {
-          const analysedHead = heads.get(pr.number) ?? null;
-          return {
-            number: pr.number,
-            url: pr.url,
-            analysedHead,
-            liveHead: pr.headOid,
-            review: pr.review,
-            state: approvalState(pr, analysedHead, viewer),
-          };
-        }),
-      },
-    };
+    return { rows: rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()) };
+  }
+
+  function markPosted(rows: PrCommentRow[], url: string) {
+    if (rows.length === 0) return;
+    db.update(prComments)
+      .set({ state: "posted", url })
+      .where(
+        inArray(
+          prComments.id,
+          rows.map((row) => row.id),
+        ),
+      )
+      .run();
   }
 
   /** Puts GitHub's new review status on the user's Changes in the repo, for the Changes list. */
@@ -370,4 +336,18 @@ export function approvalRoutes(deps: AppDeps, stackCache: StackCache) {
   }
 
   return app;
+}
+
+/** GitHub's line comments need a path; comments on the PR as a whole go after the summary. */
+function reviewParts(summary: string, comments: PrCommentRow[]) {
+  return {
+    body: [summary.trim(), ...comments.filter((cm) => cm.path === null).map((cm) => cm.body)]
+      .filter((part) => part !== "")
+      .join("\n\n"),
+    threads: comments.flatMap((cm) =>
+      cm.path !== null && cm.line !== null
+        ? [{ path: cm.path, line: cm.line, side: cm.side, body: cm.body }]
+        : [],
+    ),
+  };
 }

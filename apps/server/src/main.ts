@@ -10,6 +10,7 @@ import { claudeChoice } from "./claude-backend.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { openDatabase } from "./db/client.js";
 import { engineFactory } from "./engines.js";
+import { ReviewQueue } from "./review-queue.js";
 import { RunQueue } from "./runs.js";
 
 // Both src/main.ts (tsx) and dist/main.js (bundle) sit one level below
@@ -40,6 +41,7 @@ backfillTitles(db);
 const claude = claudeChoice(config);
 const engineFor = engineFactory(config, db, {}, claude);
 const runs = new RunQueue(db, engineFor);
+const reviews = new ReviewQueue(db, engineFor);
 const assigned = new AssignedSearch(db, engineFor, runs, config.assignedRepos);
 const app = createApp({
   config,
@@ -47,6 +49,7 @@ const app = createApp({
   oauth: createGitHubOAuth(config),
   engineFor,
   runs,
+  reviews,
   assigned,
   claude,
 });

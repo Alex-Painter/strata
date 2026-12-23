@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClaudeSettingsResponse } from "@strata/core/model";
-import { type Engine, loadClaudeBackend } from "@strata/engine";
+import { type Engine, loadClaudeSettings } from "@strata/engine";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "./app.js";
 import { AssignedSearch } from "./assigned.js";
@@ -66,13 +66,33 @@ describe("/api/claude", () => {
       planAllowed: true,
       apiKey: true,
       claudeCode: SIGNED_IN,
+      reviewModel: "claude-sonnet-5-6",
+      reviewModels: ["claude-sonnet-5-6", "claude-opus-5-6"],
     });
     const response = await post("subscription");
     expect(response.status).toBe(200);
     expect(((await response.json()) as ClaudeSettingsResponse).backend).toBe("subscription");
-    expect(loadClaudeBackend(dataDir)).toBe("subscription");
+    expect(loadClaudeSettings(dataDir).backend).toBe("subscription");
     // A restart keeps the choice.
     expect(setup().claude.get()).toBe("subscription");
+  });
+
+  it("switches the review model, keeps the backend, and uses it from the next call", async () => {
+    const { app, post, claude, config, db } = setup();
+    await post("subscription");
+    const engineFor = engineFactory(config, db, { log: () => {} }, claude);
+    const before = engineFor("dev");
+    const send = (reviewModel: string) =>
+      app.request("/api/claude", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ reviewModel }),
+      });
+    const body = (await (await send("claude-opus-5-6")).json()) as ClaudeSettingsResponse;
+    expect(body).toMatchObject({ backend: "subscription", reviewModel: "claude-opus-5-6" });
+    expect(engineFor("dev")).not.toBe(before);
+    expect(setup().claude.reviewModel()).toBe("claude-opus-5-6");
+    expect((await send("gpt")).status).toBe(400);
   });
 
   it("refuses an unknown backend", async () => {

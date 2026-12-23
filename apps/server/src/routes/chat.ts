@@ -166,6 +166,7 @@ export function chatRoutes(deps: AppDeps) {
               side: chunk.draft.side,
               body: chunk.draft.body,
               messageId: answerId,
+              findingId: null,
               commitOid: chunk.draft.commitOid,
               state: "pending" as const,
               url: null,

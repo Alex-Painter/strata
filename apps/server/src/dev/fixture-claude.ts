@@ -19,6 +19,14 @@
  *   asks for a comment on a PR ("comment on #10"), it reads the hunk in that
  *   PR's own diff too, then drafts a comment on its first added line and one
  *   on the PR as a whole.
+ * - Review runs (streamed, with tools and a JSON schema): each step reads the
+ *   first hunk, then answers. The bug pass finds one problem on the first added
+ *   line of each of the first three files, and one on a hunk that does not
+ *   exist, which Strata must leave out. The quality pass repeats the first and
+ *   adds one. The check merges those two, calls the second a product question,
+ *   makes the quality one a follow-up, and leaves out the third. A later round
+ *   calls each earlier finding fixed when its file is in the new code, and
+ *   finds one problem in the new code.
  */
 
 interface MessageBody {
@@ -150,6 +158,171 @@ interface ChatBody {
 type Block =
   | { type: "text"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown };
+
+interface Spot {
+  hunk: string;
+  path: string;
+  line: number;
+  side: "RIGHT";
+}
+
+/** The first added line of each file's first hunk in a review prompt. */
+function spots(text: string): Spot[] {
+  const out: Spot[] = [];
+  for (const block of text.split(/^### (?=hunk_)/m).slice(1)) {
+    const head = /^(hunk_\w+) (\S+)/.exec(block);
+    const line = /^\s+(\d+) \+\S/m.exec(block)?.[1];
+    if (!head || !line || out.some((spot) => spot.path === head[2])) continue;
+    out.push({
+      hunk: head[1] as string,
+      path: head[2] as string,
+      line: Number(line),
+      side: "RIGHT",
+    });
+  }
+  return out;
+}
+
+const fileOf = (path: string) => path.split("/").at(-1);
+const passFinding = (title: string, spot: Spot) => ({
+  ...spot,
+  title,
+  problem: "The fixture Claude says that this line is wrong.",
+  example: "An account opens the page and sees an old value.",
+  fix: "Change the line.",
+});
+const fullFinding = (title: string, spot: Spot, verdict: string, nature: string) => ({
+  ...spot,
+  title,
+  explanation: `The first line that \`${spot.path}\` adds does not do what its name says.`,
+  example: "An account opens the page and sees an old value.",
+  solution: "Change the line, and add a test for the old value.",
+  impact: "The account sees a wrong number until the cache is built again. The fix is one line.",
+  verdict,
+  nature,
+  comment: `${title}. An account opens the page and sees an old value. Can you change the line and add a test for it?`,
+});
+
+/** One step of a review run, or null when the request is not one. */
+export function fixtureReview(body: ChatBody): ReturnType<typeof fixtureChat> | null {
+  const system = body.system[0]?.text ?? "";
+  const step = system.startsWith("You are a security expert")
+    ? "bugs"
+    : system.startsWith("You are a strict senior engineer")
+      ? "quality"
+      : system.startsWith("You finish a code review")
+        ? "merge"
+        : system.startsWith("You review a code change again")
+          ? "again"
+          : null;
+  if (!step) return null;
+  const first = body.messages[0]?.content as string | Array<{ text: string }>;
+  const prompt = typeof first === "string" ? first : (first[0]?.text ?? "");
+  const code = spots(prompt);
+  if (body.messages.length === 1 && code[0]) {
+    return {
+      model: body.model,
+      stop: "tool_use",
+      content: [
+        { type: "tool_use", id: "toolu_review", name: "read_hunk", input: { id: code[0].hunk } },
+      ],
+    };
+  }
+  const answer = { bugs, quality, merge, again }[step]();
+  return {
+    model: body.model,
+    stop: "end_turn",
+    content: [{ type: "text", text: JSON.stringify(answer) }],
+  };
+
+  function bugs() {
+    const none: Spot = {
+      hunk: "hunk_ffffffffffffffff",
+      path: "app/none.py",
+      line: 1,
+      side: "RIGHT",
+    };
+    return {
+      findings: [
+        ...code
+          .slice(0, 3)
+          .map((spot) => passFinding(`${fileOf(spot.path)} gives an old value`, spot)),
+        passFinding("A problem in a file that does not exist", none),
+      ],
+    };
+  }
+  function quality() {
+    const last = code.at(-1);
+    return {
+      findings: [
+        ...(code[0] ? [passFinding("The first file repeats itself", code[0])] : []),
+        ...(last && code.length > 3 ? [passFinding(`${fileOf(last.path)} has no test`, last)] : []),
+      ],
+    };
+  }
+  function merge() {
+    const labels = [
+      ...prompt.matchAll(/^### ([bq]\d+) (.+)\nReviewer: .*\. At .*, (hunk_\w+)\./gm),
+    ].map((m) => ({
+      label: m[1] as string,
+      title: m[2] as string,
+      spot: code.find((s) => s.hunk === m[3]),
+    }));
+    const by = (label: string) => labels.find((l) => l.label === label);
+    const list = [
+      { from: ["b1", "q1"], verdict: "fix-now", nature: "technical" },
+      { from: ["b2"], verdict: "fix-now", nature: "product" },
+      { from: ["q2"], verdict: "follow-up", nature: "technical" },
+    ];
+    return {
+      findings: list.flatMap(({ from, verdict, nature }) => {
+        const found = by(from[0] as string);
+        return found?.spot
+          ? [{ from, ...fullFinding(found.title, found.spot, verdict, nature) }]
+          : [];
+      }),
+      left_out: by("b3") ? [{ label: "b3", reason: "The caller already checks the value." }] : [],
+    };
+  }
+  function again() {
+    const fresh = spots(
+      prompt.slice(
+        prompt.indexOf("## New since the last review"),
+        prompt.indexOf("Give each earlier finding a status"),
+      ),
+    );
+    const earlier = [...prompt.matchAll(/^### (r\d+-\d+) .+\n.* at (\S+?)(?:,| )/gm)].map((m) => {
+      const now = fresh.find((spot) => spot.path === m[2]);
+      const replied = prompt.includes(`Won't change ${m[1]}`);
+      return {
+        label: m[1],
+        status: now ? "fixed" : replied ? "disputed" : "open",
+        note: now
+          ? "The new code does not have the problem."
+          : replied
+            ? "The author does not agree. The code still has the problem."
+            : "The code did not change.",
+        hunk: "",
+        path: "",
+        line: 0,
+        side: "RIGHT",
+      };
+    });
+    const spot = fresh[0];
+    return {
+      earlier,
+      changed: spot ? `The author changed \`${spot.path}\`.` : "The code did not change.",
+      findings: spot
+        ? [
+            {
+              lens: "bugs",
+              ...fullFinding(`${fileOf(spot.path)} skips an account`, spot, "fix-now", "technical"),
+            },
+          ]
+        : [],
+    };
+  }
+}
 
 /** One chat turn: a tool call first, then the answer once a tool result came back. */
 export function fixtureChat(body: ChatBody): { model: string; content: Block[]; stop: string } {

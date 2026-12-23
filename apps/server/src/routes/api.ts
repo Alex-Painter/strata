@@ -15,8 +15,10 @@ import type {
   RepoSettingsResponse,
 } from "@strata/core/model";
 import {
+  DEFAULT_MODELS,
   GitHubError,
   loadRepoSettings,
+  REVIEW_MODELS,
   SettingsError,
   saveSendCodeToAnthropic,
 } from "@strata/engine";
@@ -70,11 +72,24 @@ export function apiRoutes(deps: AppDeps) {
       planAllowed,
       apiKey: Boolean(deps.config.anthropicApiKey),
       claudeCode: choice && planAllowed ? await choice.status() : null,
+      reviewModel: choice?.reviewModel() ?? DEFAULT_MODELS["review-bugs"],
+      reviewModels: [...REVIEW_MODELS],
     };
   };
   app.get("/claude", async (c) => c.json<ClaudeSettingsResponse>(await claudeBody()));
   app.post("/claude", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { backend?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as {
+      backend?: unknown;
+      reviewModel?: unknown;
+    } | null;
+    if (body?.reviewModel !== undefined) {
+      const model = REVIEW_MODELS.find((m) => m === body.reviewModel);
+      if (!model) {
+        return c.json({ error: `reviewModel must be one of ${REVIEW_MODELS.join(", ")}.` }, 400);
+      }
+      await claude()?.setReviewModel(model);
+      return c.json<ClaudeSettingsResponse>(await claudeBody());
+    }
     if (body?.backend !== "api" && body?.backend !== "subscription") {
       return c.json({ error: 'Send { backend: "api" or "subscription" }.' }, 400);
     }
