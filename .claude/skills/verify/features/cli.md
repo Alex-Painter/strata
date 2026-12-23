@@ -1,6 +1,6 @@
 # CLI
 
-`strata` is the terminal entry point. `strata stacks <owner/repo>` lists a repo's stacks, and `strata analyze [input]` finds the stack around a PR or branch (or takes a commit range), prints it in brief, then writes the review page and the full report as JSON to Strata's data folder. With no input it takes the branch checked out in `--repo-path` or the current folder. It never writes inside a git checkout. Both commands read GitHub with `GITHUB_TOKEN`, and without one they stop before writing anything. `apps/cli/scripts/stack-vs-range.ts` is the shape-invariance check on a real stack.
+`strata` is the terminal entry point. `strata stacks <owner/repo>` lists a repo's stacks, and `strata analyze [input]` finds the stack around a PR or branch (or takes a commit range), prints it in brief, then writes the review page and the full report as JSON to Strata's data folder. `strata review [input]` reviews the same thing and prints the findings (see [reviews.md](./reviews.md)). With no input it takes the branch checked out in `--repo-path` or the current folder. It never writes inside a git checkout. Both commands read GitHub with `GITHUB_TOKEN`, and without one they stop before writing anything. `apps/cli/scripts/stack-vs-range.ts` is the shape-invariance check on a real stack.
 
 ## Sub-features
 

@@ -1,6 +1,6 @@
 # Claude plan
 
-On a local Strata, Claude calls (layers, summaries, the why and Ask) can run on your own Claude plan through the `claude` command on this computer. The API key, when there is one, answers when the plan does not. Production has no plan option.
+On a local Strata, Claude calls (layers, summaries, the why, reviews and Ask) can run on your own Claude plan through the `claude` command on this computer. The API key, when there is one, answers when the plan does not. Production has no plan option.
 
 ## Sub-features
 

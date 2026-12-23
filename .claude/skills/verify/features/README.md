@@ -43,6 +43,7 @@ Keep implementation detail out. Name only user paths, stable handles, required s
 - [Stacks](./stacks.md) covers finding a stack from a PR or branch, a repo's stack list, the stack map, the PR pane, the path picker and the stack and Changes API.
 - [Assigned Changes](./assigned.md) covers the search for PRs assigned to you, the home page tables (status, In stack, GitHub links), the team toggle, Refresh, the Status marks for your reviews and the Settings page.
 - [Approvals](./approvals.md) covers Approve on a PR, on a PR row and Approve stack: the confirm step, the blocked states and the approvals API.
+- [Review runs](./reviews.md) covers Run review, the findings on each PR and their ticks, later rounds, the review model in Settings and `strata review`.
 - [Chat](./chat.md) covers asking Claude about a Change in the chat panel at the right: highlights from a diff, threads, streamed answers, citations and the chat API.
 - [Claude plan](./claude-plan.md) covers running Claude calls on your own Claude plan: the Settings choice, the sign-in status, Ask through the local `claude`, and the API key fallback.
 - [Usage](./usage.md) covers the Usage page: the cost of Claude requests by day, feature and Change, the billed amount and the usage API.

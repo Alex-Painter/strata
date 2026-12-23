@@ -7,10 +7,10 @@ The reviewer can approve a PR on GitHub from Strata, or approve all of a stack's
 - `review-box` is `region "Review #<n>"` at the top of a PR's pane, under its title: a chip with the number of pending comments (`No comments yet`, `1 comment`), `textbox "Review summary"` (placeholder `Add review summary…`), the pending comments (each with its place, `Edit`, and `button "Remove the comment on <place>"`), and `button "Only comment"`, `button "Request changes"`, `button "Approve"`. Only comment and Request changes need a summary or a comment. Own PRs, drafts and merged or closed PRs take only comments; a PR with new commits since the run takes nothing, with the note `New commits since the run. Run Strata again to review this PR.` After a review, the box shows `link "Review sent to GitHub"` (or `Approved on GitHub`, `Changes requested on GitHub`), and an approved head shows `link "Approved by you"`.
 - `pr-approve` is the box's `button "Approve"`.
 - `row-approve` is `button "Approve #<n> <title>"` on each PR row of `list "Pull requests"`, shown on hover and focus. An approved row shows a check with the title `Approved by you`.
-- `stack-approve` is `button "Approve stack"` above `list "Pull requests"` when the path has more than one PR. Its title lists the PRs it approves and each PR it skips, with the reason.
+- `stack-approve` is `button "Approve stack"` above `list "Pull requests"` when the path has more than one PR. Its title lists the PRs it approves, with the number of comments each takes (`#9 with 2 comments`), and each PR it skips, with the reason. When comments wait, `with <n> comments` shows beside it. Each PR gets one review with only its own comments. If any PR has new commits, nothing is sent.
 - `sending` is the in-flight state: the button is disabled with `aria-busy="true"` and a spinner; the stack's button says `Approving…`. There is no confirm step.
 - `blocked` shows the reason in the button's title: new commits since the run, your own PR, a draft.
-- `api` is `GET /api/changes/:id/approvals` and `POST /api/changes/:id/approve` with `{ prs: [{ number, headOid }], stack? }`; `POST /api/changes/:id/review` with `{ pr, headOid, event, body, commentIds }` (event `COMMENT`, `REQUEST_CHANGES` or `APPROVE`), one GraphQL `addPullRequestReview` with line comments as threads and comments on the PR as a whole after the summary; `GET /api/changes/:id/comments`, `PATCH` and `DELETE /api/comments/:id`. The POSTs need the app's own `Origin` and a JSON body.
+- `api` is `GET /api/changes/:id/approvals` and `POST /api/changes/:id/approve` with `{ prs: [{ number, headOid, commentIds? }], stack? }`; `POST /api/changes/:id/review` with `{ pr, headOid, event, body, commentIds }` (event `COMMENT`, `REQUEST_CHANGES` or `APPROVE`), one GraphQL `addPullRequestReview` with line comments as threads and comments on the PR as a whole after the summary; `GET /api/changes/:id/comments`, `PATCH` and `DELETE /api/comments/:id`. The POSTs need the app's own `Origin` and a JSON body.
 
 ## How to get to it (user POV)
 
@@ -33,5 +33,5 @@ Preconditions:
 ## Gotchas
 
 - The fixture records approvals in memory. A new `up` starts with none.
-- The fixture cannot move a PR's head, so the `head-moved` state and the blocked Approve stack are proved by the server and web tests, not here.
+- `curl -X POST` to the fixture's `/push/10` moves the heads of `#10` and `#11`, for the `head-moved` state and the blocked Approve stack (see [reviews.md](./reviews.md)).
 - Never approve a real PR to verify this. With `--github gh` every approval goes to GitHub.
