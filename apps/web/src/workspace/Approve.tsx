@@ -24,9 +24,16 @@ export interface ApprovalsView {
   results: ApproveResult[];
   /** Why Strata refused the last request, and where it started. */
   sendError: { from: "stack" | number; message: string } | null;
+  /** How many comments wait in a PR's review; approving sends them with it. */
+  commentsOn?: (pr: number) => number;
   approve: (prs: PrApproval[], from: "stack" | number) => void;
   /** Takes the PRs as GitHub shows them after a review sent from the review box. */
   update?: (next: ApprovalsResponse) => void;
+}
+
+/** " with 2 comments", or nothing when none waits. */
+function withComments(count: number): string {
+  return count === 0 ? "" : ` with ${count === 1 ? "1 comment" : `${count} comments`}`;
 }
 
 const short = (oid: string | null) => (oid ? oid.slice(0, 7) : "unknown");
@@ -105,7 +112,11 @@ export function RowApprove({
       type="button"
       className="row-act ib"
       aria-label={`Approve #${number} ${title}`}
-      title={sending ? `Approving #${number}…` : `Approve #${number} on GitHub`}
+      title={
+        sending
+          ? `Approving #${number}…`
+          : `Approve #${number}${withComments(approvals.commentsOn?.(number) ?? 0)} on GitHub`
+      }
       aria-busy={sending || undefined}
       data-open={sending ? "true" : undefined}
       disabled={sending}
@@ -126,13 +137,15 @@ export function ApproveStack({ approvals }: { approvals: ApprovalsView }) {
   const { approve, skip, blocked } = stackApproval(approvals.data.prs);
   const prs = approvals.data.prs.filter((pr) => approve.includes(pr.number));
   const sending = approvals.sending.length > 0;
+  const commentsOn = (pr: number) => approvals.commentsOn?.(pr) ?? 0;
+  const comments = prs.reduce((sum, pr) => sum + commentsOn(pr.number), 0);
   const title =
     blocked.length > 0
       ? `${blocked.map((n) => `#${n}`).join(", ")} has new commits. Run Strata again before you approve the stack.`
       : prs.length === 0
         ? "No PR on this path needs your approval."
         : [
-            `Approve ${prs.map((pr) => `#${pr.number}`).join(", ")} on GitHub`,
+            `Approve ${prs.map((pr) => `#${pr.number}${withComments(commentsOn(pr.number))}`).join(", ")} on GitHub`,
             ...skip.map((s) => `Skips #${s.number}: ${s.reason}`),
           ].join("\n");
   const failures = approvals.results.filter((r) => !r.ok);
@@ -151,7 +164,13 @@ export function ApproveStack({ approvals }: { approvals: ApprovalsView }) {
           {sending ? <Spinner /> : <Icon name="check" />}
           {sending ? "Approving…" : "Approve stack"}
         </button>
-        {blocked.length > 0 && <span className="text-[13px] text-muted">New commits</span>}
+        {blocked.length > 0 ? (
+          <span className="text-[13px] text-muted">New commits</span>
+        ) : (
+          comments > 0 && (
+            <span className="text-[13px] text-muted">{withComments(comments).trim()}</span>
+          )
+        )}
       </div>
       {refused && (
         <p role="alert" className="text-[13px] text-del">

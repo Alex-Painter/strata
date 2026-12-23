@@ -37,6 +37,7 @@ const draft: ReviewComment = {
   side: "RIGHT",
   body: "Why six hours and not one?",
   messageId: "m2",
+  findingId: null,
   commitOid: "a".repeat(40),
   state: "pending",
   url: null,

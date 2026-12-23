@@ -8,11 +8,12 @@ import type { ReactNode } from "react";
  */
 export function Markdown({
   text,
-  onCite,
+  onCite = () => {},
   citeLabel = () => "hunk",
 }: {
   text: string;
-  onCite: (id: string) => void;
+  /** Opens a cited hunk. Leave out for text that cites none. */
+  onCite?: (id: string) => void;
   /** The words on a citation's button, such as the file's name. */
   citeLabel?: (id: string) => string;
 }) {

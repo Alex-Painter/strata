@@ -22,6 +22,8 @@ import type {
   PostChatMessageRequest,
   RepoSettingsResponse,
   ReviewComment,
+  ReviewFinding,
+  ReviewRunsResponse,
   RunInfo,
   StacksResponse,
   SubmitReviewRequest,
@@ -115,6 +117,8 @@ export const api = {
   claudeSettings: () => request<ClaudeSettingsResponse>("/api/claude"),
   setClaudeBackend: (backend: ClaudeSettingsResponse["backend"]) =>
     request<ClaudeSettingsResponse>("/api/claude", post({ backend })),
+  setReviewModel: (reviewModel: string) =>
+    request<ClaudeSettingsResponse>("/api/claude", post({ reviewModel })),
   repoSettings: (repo: string) =>
     request<RepoSettingsResponse>(`/api/repos/${repoPath(repo)}/settings`),
   setSendCode: (repo: string, sendCodeToAnthropic: boolean) =>
@@ -167,6 +171,21 @@ export const api = {
       `/api/changes/${encodeURIComponent(changeId)}/review`,
       post(body),
     ),
+  /** The Change's last review with its findings, and the run going now. */
+  reviewRuns: (changeId: string) =>
+    request<ReviewRunsResponse>(`/api/changes/${encodeURIComponent(changeId)}/review-runs`),
+  /** Starts a review, which asks Claude. Only call it from a person's click. */
+  startReview: (changeId: string) =>
+    request<ReviewRunsResponse>(
+      `/api/changes/${encodeURIComponent(changeId)}/review-runs`,
+      post({}),
+    ),
+  /** Adds a finding's comment to its PR's pending review, or takes it out again. */
+  tickFinding: (id: string, ticked: boolean) =>
+    request<ReviewFinding>(`/api/findings/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ ticked }),
+    }),
   runAgain: (id: string) =>
     request<RunInfo>(`/api/changes/${encodeURIComponent(id)}/runs`, post({})),
   threads: (changeId: string) =>

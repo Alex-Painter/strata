@@ -401,6 +401,7 @@ export function Workspace({
       onFile: (path: string, to?: number | null) => reveal({ kind: "file", path }, to),
       onLayer: (to: LayerId) => go({ layer: to }),
       onScope: scope,
+      onCite: cite,
       matrix: display.matrix && pr === null,
     };
 
@@ -631,6 +632,8 @@ export function Workspace({
                         stack={stack}
                         summary={summary}
                         pickError={pickError}
+                        approvals={approvals}
+                        changeId={changeId ?? undefined}
                       />
                     ) : (
                       <RangeOverview {...overviewProps} />

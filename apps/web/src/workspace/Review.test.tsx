@@ -38,6 +38,7 @@ const comment = (id: string, values: Partial<ReviewComment> = {}): ReviewComment
   side: "RIGHT",
   body: "Why?",
   messageId: "m1",
+  findingId: null,
   commitOid: HEAD,
   state: "pending",
   url: null,

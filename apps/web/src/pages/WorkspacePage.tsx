@@ -15,6 +15,7 @@ import { api, HttpError } from "../lib/api";
 import { useLatestRequest } from "../lib/latest-request";
 import type { ApprovalsView } from "../workspace/Approve";
 import type { Nav } from "../workspace/model";
+import { pendingFor, refreshReview, useComments } from "../workspace/Review";
 import { Workspace } from "../workspace/Workspace";
 
 /**
@@ -147,16 +148,28 @@ function useApprovals(id: string, analysedAt: string | null): ApprovalsView {
     enabled: analysedAt !== null,
     retry: false,
   });
+  const comments = useComments(id);
   const [results, setResults] = useState<ApproveResult[]>([]);
   const send = useMutation({
-    mutationFn: ({ prs, from }: { prs: PrApproval[]; from: "stack" | number }) =>
-      api.approve(id, {
-        prs: prs.map((pr) => ({ number: pr.number, headOid: pr.analysedHead ?? "" })),
+    mutationFn: async ({ prs, from }: { prs: PrApproval[]; from: "stack" | number }) => {
+      // The comments as they are now, so none that waits in a review is left behind.
+      const comments = await queryClient.fetchQuery({
+        queryKey: ["comments", id],
+        queryFn: () => api.comments(id),
+      });
+      return api.approve(id, {
+        prs: prs.map((pr) => ({
+          number: pr.number,
+          headOid: pr.analysedHead ?? "",
+          commentIds: pendingFor(comments, pr.number).map((c) => c.id),
+        })),
         ...(from === "stack" ? { stack: true } : {}),
-      }),
+      });
+    },
     onMutate: () => setResults([]),
     onSuccess: (body) => {
       setResults(body.results);
+      refreshReview(queryClient, id);
       queryClient.setQueryData(key, body.approvals);
       void queryClient.invalidateQueries({ queryKey: ["change", id] });
       void queryClient.invalidateQueries({ queryKey: ["changes"] });
@@ -167,6 +180,7 @@ function useApprovals(id: string, analysedAt: string | null): ApprovalsView {
     error: read.error ? read.error.message : null,
     sending: send.isPending ? (send.variables?.prs.map((pr) => pr.number) ?? []) : [],
     results,
+    commentsOn: (pr) => pendingFor(comments.data, pr).length,
     sendError:
       send.error && send.variables
         ? { from: send.variables.from, message: send.error.message }

@@ -24,6 +24,7 @@ export function SettingsPage({ me }: { me: MeResponse }) {
             <PaperSetting />
           </section>
           <ClaudeBackendSetting />
+          <ReviewModelSetting />
           {assigned.error && <p className="alert">{assigned.error.message}</p>}
           {assigned.data && repos.length === 0 && (
             <div className="empty">No repos to search yet.</div>
@@ -100,7 +101,7 @@ function ClaudeBackendSetting() {
         {choice(
           "subscription",
           "Use my Claude plan",
-          "Runs summaries, layers and Ask through the Claude Code on this computer, signed in with your own plan. Strata never sees your sign-in.",
+          "Runs summaries, layers, reviews and Ask through the Claude Code on this computer, signed in with your own plan. Strata never sees your sign-in.",
         )}
         {choice(
           "api",
@@ -116,6 +117,55 @@ function ClaudeBackendSetting() {
         )}
         {error && <span className="alert">{error}</span>}
       </div>
+    </section>
+  );
+}
+
+const MODEL_NAMES: Record<string, { label: string; note: string }> = {
+  "claude-sonnet-5-6": { label: "Sonnet 5.6", note: "About $1 for a stack of three PRs." },
+  "claude-opus-5-6": { label: "Opus 5.6", note: "Costs about twice as much." },
+};
+
+/** The model that review runs use, on the API key and on a Claude plan. */
+function ReviewModelSetting() {
+  const queryClient = useQueryClient();
+  const settings = useQuery({ queryKey: ["claude-settings"], queryFn: api.claudeSettings });
+  const save = useMutation({
+    mutationFn: api.setReviewModel,
+    onSuccess: (next) => queryClient.setQueryData(["claude-settings"], next),
+  });
+  const data = settings.data;
+  const error = settings.error?.message ?? save.error?.message ?? null;
+  return (
+    <section className="grid gap-3" aria-label="Reviews">
+      <h2 className="h2">Reviews</h2>
+      <fieldset className="grid gap-2 text-[14px]" aria-label="Review model">
+        {data?.reviewModels.map((model) => (
+          <label key={model} className="grid gap-0.5">
+            <span className="flex items-center gap-1.5 text-muted">
+              <input
+                type="radio"
+                name="review-model"
+                checked={data.reviewModel === model}
+                disabled={save.isPending}
+                onChange={() => save.mutate(model)}
+              />
+              {MODEL_NAMES[model]?.label ?? model}
+            </span>
+            <span className="pl-5 text-[13px] text-faint">{MODEL_NAMES[model]?.note}</span>
+          </label>
+        ))}
+        {data && !data.reviewModels.includes(data.reviewModel) && (
+          <span className="text-[13px] text-faint">
+            Using {data.reviewModel}, from the server's environment.
+          </span>
+        )}
+        <span className="text-[13px] text-faint">
+          The model for Run review. Applies to the next review, and costs nothing extra on a Claude
+          plan.
+        </span>
+        {error && <span className="alert">{error}</span>}
+      </fieldset>
     </section>
   );
 }

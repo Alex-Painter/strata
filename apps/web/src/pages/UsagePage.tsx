@@ -31,6 +31,26 @@ export const FEATURES: Record<string, { label: string; color: string; info: stri
     color: "var(--accent)",
     info: "Claude says why the Change exists, from the PR descriptions, commits, comments and tests.",
   },
+  "review-bugs": {
+    label: "Review: bugs",
+    color: "var(--hl-keyword)",
+    info: "A review run reads the Change for bugs and risks.",
+  },
+  "review-quality": {
+    label: "Review: code quality",
+    color: "var(--hl-string)",
+    info: "A review run reads the Change for code quality.",
+  },
+  "review-merge": {
+    label: "Review: check",
+    color: "var(--hl-title)",
+    info: "Joins the findings of a review run, and checks each one against the code.",
+  },
+  "review-again": {
+    label: "Review: new commits",
+    color: "var(--hl-type)",
+    info: "Reads only what changed since the last review.",
+  },
   chat: {
     label: "Ask",
     color: "var(--hl-number)",

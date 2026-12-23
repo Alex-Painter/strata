@@ -5,10 +5,15 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SettingsPage } from "./SettingsPage";
 
 let send = false;
-let claude: Record<string, unknown> | null = null;
+const REVIEWS = {
+  reviewModel: "claude-sonnet-5-6",
+  reviewModels: ["claude-sonnet-5-6", "claude-opus-5-6"],
+};
+const NO_PLAN = { backend: "api", planAllowed: false, apiKey: true, claudeCode: null, ...REVIEWS };
+let claude: Record<string, unknown> = NO_PLAN;
 beforeEach(() => {
   send = false;
-  claude = null;
+  claude = { ...NO_PLAN };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -21,8 +26,8 @@ beforeEach(() => {
           errors: [],
         });
       }
-      if (url === "/api/claude" && claude) {
-        if (init?.method === "POST") claude.backend = JSON.parse(String(init.body)).backend;
+      if (url === "/api/claude") {
+        if (init?.method === "POST") Object.assign(claude, JSON.parse(String(init.body)));
         return Response.json(claude);
       }
       if (url === "/api/repos/acme/app/settings") {
@@ -117,6 +122,7 @@ it("switches Claude to your own plan and says whether Claude Code is signed in",
     planAllowed: true,
     apiKey: true,
     claudeCode: { installed: true, signedIn: false, plan: false },
+    ...REVIEWS,
   };
   const { container, root } = renderSettings();
   await flush();
@@ -136,8 +142,22 @@ it("switches Claude to your own plan and says whether Claude Code is signed in",
   act(() => root.unmount());
 });
 
+it("switches the model for review runs, also where a plan is not allowed", async () => {
+  const { container, root } = renderSettings();
+  await flush();
+  const radio = (label: string) =>
+    [...container.querySelectorAll('[aria-label="Review model"] label')]
+      .find((l) => l.textContent?.startsWith(label))
+      ?.querySelector("input") as HTMLInputElement;
+  expect(radio("Sonnet 5.6").checked).toBe(true);
+  act(() => radio("Opus 5.6").click());
+  await flush();
+  expect(claude.reviewModel).toBe("claude-opus-5-6");
+  expect(radio("Opus 5.6").checked).toBe(true);
+  act(() => root.unmount());
+});
+
 it("hides the Claude backend where a plan is not allowed", async () => {
-  claude = { backend: "api", planAllowed: false, apiKey: true, claudeCode: null };
   const { container, root } = renderSettings();
   await flush();
   expect(container.querySelector('[aria-label="Claude"]')).toBeNull();
