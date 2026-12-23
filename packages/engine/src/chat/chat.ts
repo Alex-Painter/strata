@@ -260,14 +260,15 @@ export interface ToolOutcome {
 }
 
 /**
- * Runs Ask's tools for one question, with its limits: at most MAX_TOOL_CALLS
+ * Runs Ask's tools for one question, with its limits: at most `maxCalls`
  * calls and MAX_DRAFTS comments, and a line comment only on a file read in
- * this thread. The API loop and the Claude plan's MCP server both use it.
+ * this thread. The API loop, the Claude plan's MCP server and review runs all use it.
  */
 export function chatToolbox(
   report: ChangeReport,
   tools: ChatTools,
   history: ChatRun["history"],
+  maxCalls = MAX_TOOL_CALLS,
 ): { call(name: string, input: Record<string, unknown>): Promise<ToolOutcome>; calls(): number } {
   // What Claude read in this thread, so a comment is drafted only on code it read.
   const read = new Set(history.flatMap(({ message }) => (message.reads ?? []).flatMap(readPaths)));
@@ -277,7 +278,7 @@ export function chatToolbox(
     calls: () => calls,
     async call(name, input) {
       calls += 1;
-      if (calls > MAX_TOOL_CALLS) {
+      if (calls > maxCalls) {
         return {
           content: "The tool limit for this question is reached. Answer with what you have.",
           isError: true,
@@ -420,12 +421,21 @@ async function runTool(
 
 /** A hunk as diff text with the base and head line numbers of each line. */
 function numberedHunk(hunk: Hunk): string {
-  const lines = hunk.lines.map((line) => {
-    const base = line.oldLine === undefined ? "" : String(line.oldLine);
-    const head = line.newLine === undefined ? "" : String(line.newLine);
-    return `${base.padStart(5)} ${head.padStart(5)} ${MARK[line.kind]}${line.content}`;
-  });
-  return [hunkText(hunk, 0, 0), "(Columns: base line, head line, diff text.)", ...lines].join("\n");
+  return [
+    hunkText(hunk, 0, 0),
+    "(Columns: base line, head line, diff text.)",
+    numberedLines(hunk),
+  ].join("\n");
+}
+
+export function numberedLines(hunk: Hunk): string {
+  return hunk.lines
+    .map((line) => {
+      const base = line.oldLine === undefined ? "" : String(line.oldLine);
+      const head = line.newLine === undefined ? "" : String(line.newLine);
+      return `${base.padStart(5)} ${head.padStart(5)} ${MARK[line.kind]}${line.content}`;
+    })
+    .join("\n");
 }
 
 const MARK = { add: "+", del: "-", context: " " } as const;

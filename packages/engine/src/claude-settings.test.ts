@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { parseAuthStatus } from "./claude-code.js";
-import { claudeSettingsPath, loadClaudeBackend, saveClaudeBackend } from "./claude-settings.js";
+import { claudeSettingsPath, loadClaudeSettings, saveClaudeSettings } from "./claude-settings.js";
 import { SettingsError } from "./settings.js";
 
 let dataDir: string;
@@ -14,22 +14,22 @@ afterEach(async () => {
   await rm(dataDir, { recursive: true, force: true });
 });
 
-it("has no backend until one is saved, then keeps it", async () => {
-  expect(loadClaudeBackend(dataDir)).toBeNull();
-  await saveClaudeBackend(dataDir, "subscription");
-  expect(loadClaudeBackend(dataDir)).toBe("subscription");
+it("has no choice until one is saved, then keeps each apart", async () => {
+  expect(loadClaudeSettings(dataDir)).toEqual({ backend: null, reviewModel: null });
+  await saveClaudeSettings(dataDir, { backend: null, reviewModel: "claude-opus-5-6" });
   expect(JSON.parse(await readFile(claudeSettingsPath(dataDir), "utf8"))).toEqual({
-    backend: "subscription",
+    reviewModel: "claude-opus-5-6",
   });
-  await saveClaudeBackend(dataDir, "api");
-  expect(loadClaudeBackend(dataDir)).toBe("api");
+  expect(loadClaudeSettings(dataDir)).toEqual({ backend: null, reviewModel: "claude-opus-5-6" });
+  await saveClaudeSettings(dataDir, { backend: "subscription", reviewModel: null });
+  expect(loadClaudeSettings(dataDir)).toEqual({ backend: "subscription", reviewModel: null });
 });
 
-it("refuses a file with an unknown backend", async () => {
+it.each(['{ "backend": "plan" }', '{ "reviewModel": "gpt" }'])("refuses %s", async (text) => {
   const path = claudeSettingsPath(dataDir);
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, '{ "backend": "plan" }');
-  expect(() => loadClaudeBackend(dataDir)).toThrow(SettingsError);
+  await writeFile(path, text);
+  expect(() => loadClaudeSettings(dataDir)).toThrow(SettingsError);
 });
 
 it("reads only whether Claude Code is signed in, and how", () => {

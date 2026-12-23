@@ -15,8 +15,16 @@ import type {
   ChatRead,
   CommentSide,
   ContextSource,
+  FindingAnchor,
+  FindingLens,
+  FindingPlace,
+  FindingStatus,
+  FindingText,
+  LeftOut,
   RepoRef,
   ReviewEvent,
+  ReviewFinding,
+  SkippedPr,
   Stack,
 } from "@strata/core";
 import type { ClaudeCodeAsk } from "./claude-code.js";
@@ -42,7 +50,16 @@ export const DEFAULT_MODELS: Readonly<Record<LlmTask, string>> = {
   chat: "claude-sonnet-5-5",
   /** The extra Ask round when an answer says it read code but made no tool call. */
   "chat-read-check": "claude-sonnet-5-5",
+  /** Review runs; Settings can move all four to another of REVIEW_MODELS. */
+  "review-bugs": "claude-sonnet-5-6",
+  "review-quality": "claude-sonnet-5-6",
+  "review-merge": "claude-sonnet-5-6",
+  "review-again": "claude-sonnet-5-6",
 };
+
+/** The models that Settings offers for review runs, the default first. */
+export const REVIEW_MODELS = ["claude-sonnet-5-6", "claude-opus-5-6"] as const;
+export type ReviewModel = (typeof REVIEW_MODELS)[number];
 
 export interface EngineConfig {
   /** Root for the git clone cache and the LLM response cache. */
@@ -219,6 +236,61 @@ export interface Engine {
   resolveAnchors(report: ChangeReport, anchors: Anchor[]): Promise<ResolvedAnchor[]>;
   /** Streams the assistant's reply. Throws if no Anthropic key is configured. */
   chat(request: ChatRequest): AsyncIterable<ChatChunk>;
+  /**
+   * Reviews a Change and says what it found; nothing goes to GitHub. With
+   * `previous`, reviews only what is new since that round. Only call it when a
+   * person asked for a review: it is the costliest thing Strata asks Claude.
+   */
+  reviewChange(request: ReviewChangeRequest): Promise<ReviewOutcome>;
+}
+
+export interface ReviewChangeRequest extends ProgressOptions {
+  report: ChangeReport;
+  /** PRs to leave out, such as the ones the reviewer approved. Their code is context only. */
+  skip: SkippedPr[];
+  previous: PreviousReview | null;
+  /** 1 for the first review of the Change; new findings are labelled with it. */
+  round: number;
+  /** The server's Change id, written on each usage line of the run. */
+  changeId?: string;
+}
+
+/** The last round, and what it read. */
+export interface PreviousReview {
+  /** Each with the comment that went to GitHub from it, as it was sent. */
+  findings: Array<ReviewFinding & { posted: string | null }>;
+  heads: Record<string, string>;
+  seen: ReviewSeen;
+}
+
+/** What a round read, so the next one can tell what is new. */
+export interface ReviewSeen {
+  /** Content-derived ids, so a rebase alone is not new code. */
+  hunks: string[];
+  /** GitHub ids of the comments that other people wrote. */
+  comments: string[];
+}
+
+export interface OutcomeFinding extends FindingText, FindingPlace {
+  label: string;
+  status: FindingStatus;
+  statusNote: string | null;
+  lenses: FindingLens[];
+  anchor: FindingAnchor;
+  /** The previous round's finding it carries on; null for a new one. */
+  previousId: string | null;
+}
+
+export interface ReviewOutcome {
+  /** False when nothing was new since `previous`: Claude was not asked, and the findings are only placed again. */
+  reviewed: boolean;
+  model: string;
+  heads: Record<string, string>;
+  seen: ReviewSeen;
+  findings: OutcomeFinding[];
+  leftOut: LeftOut[];
+  notes: string[];
+  changed: string | null;
 }
 
 export interface ReviewSubmission {

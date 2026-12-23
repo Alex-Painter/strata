@@ -18,7 +18,18 @@ export type LlmTask =
   | "whole-summary"
   | "change-why"
   | "chat"
-  | "chat-read-check";
+  | "chat-read-check"
+  | ReviewTask;
+
+/** The calls of a review run: two passes, the check that merges them, and a later round. */
+export type ReviewTask = "review-bugs" | "review-quality" | "review-merge" | "review-again";
+
+export const REVIEW_TASKS: readonly ReviewTask[] = [
+  "review-bugs",
+  "review-quality",
+  "review-merge",
+  "review-again",
+];
 
 export const LLM_TASKS: readonly LlmTask[] = [
   "layers",
@@ -27,6 +38,7 @@ export const LLM_TASKS: readonly LlmTask[] = [
   "change-why",
   "chat",
   "chat-read-check",
+  ...REVIEW_TASKS,
 ];
 
 export interface LlmSettings {
@@ -106,8 +118,13 @@ export function tagUsage(llm: LlmSettings, tag: UsageTag): LlmSettings {
 
 export const USAGE_FILE = "llm-usage.jsonl";
 
-/** US dollars per million tokens: input, output. Cache reads cost 0.1 of input, 5-minute writes 1.25. */
-const PRICES: Record<string, [number, number]> = {
+/**
+ * US dollars per million tokens: input, output, and cache reads when they do
+ * not cost 0.1 of input. 5-minute cache writes cost 1.25 of input.
+ */
+const PRICES: Record<string, [number, number, number?]> = {
+  "claude-opus-5-6": [4, 20, 0.2],
+  "claude-sonnet-5-6": [2, 10, 0.1],
   "claude-opus-5-5": [4, 20],
   "claude-opus-5": [5, 25],
   "claude-sonnet-5-5": [2, 10],
@@ -129,7 +146,8 @@ export function usageEntry(
   const costUsd = cached
     ? 0
     : price
-      ? (price[0] * (inputTokens + 0.1 * cacheReadTokens + 1.25 * cacheWriteTokens) +
+      ? (price[0] * (inputTokens + 1.25 * cacheWriteTokens) +
+          (price[2] ?? 0.1 * price[0]) * cacheReadTokens +
           price[1] * outputTokens) /
         1_000_000
       : null;
@@ -292,7 +310,7 @@ async function askPlan(
   }
 }
 
-async function writeCached(cacheDir: string, path: string, answer: unknown): Promise<void> {
+export async function writeCached(cacheDir: string, path: string, answer: unknown): Promise<void> {
   await mkdir(cacheDir, { recursive: true });
   // Written whole, then renamed, so a crash never leaves half an answer.
   await writeFile(`${path}.tmp`, JSON.stringify(answer));
@@ -300,7 +318,7 @@ async function writeCached(cacheDir: string, path: string, answer: unknown): Pro
 }
 
 /** Null when there's no answer yet, or the file can't be read; either way, Claude is asked. */
-async function readCached(path: string): Promise<unknown> {
+export async function readCached(path: string): Promise<unknown> {
   try {
     return JSON.parse(await readFile(path, "utf8"));
   } catch {

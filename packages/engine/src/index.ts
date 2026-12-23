@@ -9,9 +9,10 @@ export {
 } from "./claude-code.js";
 export {
   type ClaudeBackend,
+  type ClaudeSettings,
   claudeSettingsPath,
-  loadClaudeBackend,
-  saveClaudeBackend,
+  loadClaudeSettings,
+  saveClaudeSettings,
 } from "./claude-settings.js";
 export { ChatUnavailableError, createEngine } from "./engine.js";
 export { NotImplementedError } from "./errors.js";
@@ -21,7 +22,14 @@ export { createGitHubPort, GitHubError, type GitHubPort } from "./github/port.js
 export type { PrStatus } from "./github/pr-status.js";
 export type { LivePrRead } from "./github/reviews.js";
 export type { LayerAnswer, LayerJudge, LayerQuestion, LayerRequest } from "./layers/judge.js";
-export { LLM_TASKS, type LlmTask, USAGE_FILE, type UsageEntry } from "./llm.js";
+export {
+  LLM_TASKS,
+  type LlmTask,
+  REVIEW_TASKS,
+  type ReviewTask,
+  USAGE_FILE,
+  type UsageEntry,
+} from "./llm.js";
 export {
   loadRepoSettings,
   type RepoSettings,

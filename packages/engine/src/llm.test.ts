@@ -16,6 +16,10 @@ describe("the model for each task", () => {
       "change-why": "claude-haiku-5-5",
       chat: "claude-sonnet-5-5",
       "chat-read-check": "claude-sonnet-5-5",
+      "review-bugs": "claude-sonnet-5-6",
+      "review-quality": "claude-sonnet-5-6",
+      "review-merge": "claude-sonnet-5-6",
+      "review-again": "claude-sonnet-5-6",
     });
     expect(modelsOf({})).toEqual(DEFAULT_MODELS);
   });
@@ -28,6 +32,10 @@ describe("the model for each task", () => {
       "change-why": "claude-opus-5-5",
       chat: "claude-haiku-5-5",
       "chat-read-check": "claude-opus-5-5",
+      "review-bugs": "claude-opus-5-5",
+      "review-quality": "claude-opus-5-5",
+      "review-merge": "claude-opus-5-5",
+      "review-again": "claude-opus-5-5",
     });
   });
 });

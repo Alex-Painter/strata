@@ -190,6 +190,9 @@ export interface ClaudeSettingsResponse {
   apiKey: boolean;
   /** The local Claude Code, from `claude auth status`; null when planAllowed is false. */
   claudeCode: { installed: boolean; signedIn: boolean; plan: boolean } | null;
+  /** The model for review runs, and the ones Settings offers. */
+  reviewModel: string;
+  reviewModels: string[];
 }
 
 /** Where the search for your assigned PRs stands. */

@@ -119,7 +119,12 @@ const SKIP_REASON: Partial<Record<ApprovalState["kind"], string>> = {
 
 /** Ask the server to approve these PRs, each at the head the page shows. */
 export interface ApproveRequest {
-  prs: { number: number; headOid: string }[];
+  prs: {
+    number: number;
+    headOid: string;
+    /** Its pending comments to send in the same review. */
+    commentIds?: string[];
+  }[];
   /** True for Approve stack: the server refuses while a PR on the path has moved. */
   stack?: boolean;
 }
