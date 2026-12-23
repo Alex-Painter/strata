@@ -1,4 +1,4 @@
-import type { MeResponse } from "@strata/core/model";
+import type { ClaudeSettingsResponse, MeResponse } from "@strata/core/model";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { AppShell, Breadcrumb, HomeNav } from "../components/AppShell";
@@ -23,6 +23,7 @@ export function SettingsPage({ me }: { me: MeResponse }) {
             <h2 className="h2">Display</h2>
             <PaperSetting />
           </section>
+          <ClaudeBackendSetting />
           {assigned.error && <p className="alert">{assigned.error.message}</p>}
           {assigned.data && repos.length === 0 && (
             <div className="empty">No repos to search yet.</div>
@@ -63,6 +64,78 @@ function PaperSetting() {
 }
 
 /**
+ * Which backend runs Strata's Claude calls: the server's API key, or your own
+ * Claude plan through the Claude Code on this machine. Shown only on a local
+ * Strata, where a plan is allowed.
+ */
+function ClaudeBackendSetting() {
+  const queryClient = useQueryClient();
+  const settings = useQuery({ queryKey: ["claude-settings"], queryFn: api.claudeSettings });
+  const save = useMutation({
+    mutationFn: api.setClaudeBackend,
+    onSuccess: (next) => queryClient.setQueryData(["claude-settings"], next),
+  });
+  const data = settings.data;
+  if (!data?.planAllowed) return null;
+  const error = settings.error?.message ?? save.error?.message ?? null;
+  const choice = (backend: ClaudeSettingsResponse["backend"], label: string, note: string) => (
+    <label className="grid gap-0.5">
+      <span className="flex items-center gap-1.5 text-muted">
+        <input
+          type="radio"
+          name="claude-backend"
+          checked={data.backend === backend}
+          disabled={save.isPending}
+          onChange={() => save.mutate(backend)}
+        />
+        {label}
+      </span>
+      <span className="pl-5 text-[13px] text-faint">{note}</span>
+    </label>
+  );
+  return (
+    <section className="grid gap-3" aria-label="Claude">
+      <h2 className="h2">Claude</h2>
+      <div className="grid gap-2 text-[14px]">
+        {choice(
+          "subscription",
+          "Use my Claude plan",
+          "Runs summaries, layers and Ask through the Claude Code on this computer, signed in with your own plan. Strata never sees your sign-in.",
+        )}
+        {choice(
+          "api",
+          "Use the API key",
+          data.apiKey
+            ? "Billed to the server's Anthropic API key."
+            : "The server has no Anthropic API key.",
+        )}
+        {data.backend === "subscription" && (
+          <span className="text-[13px] text-faint" role="status" aria-label="Claude Code status">
+            {claudeCodeLine(data)}
+          </span>
+        )}
+        {error && <span className="alert">{error}</span>}
+      </div>
+    </section>
+  );
+}
+
+function claudeCodeLine(data: ClaudeSettingsResponse): string {
+  const code = data.claudeCode;
+  const fallback = data.apiKey
+    ? " Until then, Strata uses the API key."
+    : " Until then, Strata cannot ask Claude.";
+  if (!code?.installed) return `Claude Code is not installed on this computer.${fallback}`;
+  if (!code.signedIn)
+    return `Claude Code is not signed in. Run claude in a terminal and sign in.${fallback}`;
+  if (!code.plan)
+    return "Claude Code is signed in with an API key, not a Claude plan. Run claude in a terminal and sign in with your plan.";
+  return data.apiKey
+    ? "Claude Code is signed in with your plan. If it fails or you reach a plan limit, Strata uses the API key."
+    : "Claude Code is signed in with your plan.";
+}
+
+/**
  * Whether Claude may read this repo's code. Off by default; it writes the
  * same setting as settings/<owner>/<name>.json in Strata's data folder.
  */
@@ -91,7 +164,7 @@ function ClaudeSetting({ repo }: { repo: string }) {
       </label>
       <span className="pl-5 text-[13px] text-faint">
         {data && !data.claudeAvailable
-          ? "The server has no Anthropic API key. Thus this setting has no effect."
+          ? "Strata has no Anthropic API key or Claude plan, so this setting has no effect."
           : "Claude writes the summaries and puts unclear files in a layer. The setting applies to the next analysis."}
       </span>
       {error && <span className="alert">{error}</span>}

@@ -2,6 +2,7 @@ import type { Engine } from "@strata/engine";
 import type { AssignedSearch } from "./assigned.js";
 import type { GitHubOAuth } from "./auth/github.js";
 import type { Billing } from "./billing.js";
+import type { ClaudeChoice } from "./claude-backend.js";
 import type { ServerConfig } from "./config.js";
 import type { Db } from "./db/client.js";
 import type { Jobs } from "./jobs.js";
@@ -36,6 +37,8 @@ export interface AppDeps {
   stackCache?: StackCache;
   /** Reads the PRs' GitHub status again; tests pass one with their own clock. */
   prStatus?: PrStatusRefresher;
+  /** The Claude backend chosen in Settings; tests without one get the config's. */
+  claude?: ClaudeChoice;
   /** The real spend from Anthropic's Admin API; tests pass their own. */
   billing?: Billing;
 }

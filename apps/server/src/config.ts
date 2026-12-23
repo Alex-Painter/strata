@@ -72,8 +72,10 @@ export interface ServerConfig {
   anthropicApiKey: string | null;
   /** Reads the real spend from Anthropic's Admin API. Never sent to the web app. */
   anthropicAdmin: { key: string; apiKeyId: string | null } | null;
-  /** "subscription" only outside production. */
+  /** The backend before anyone chooses one in Settings. "subscription" only outside production. */
   claudeBackend: "api" | "subscription";
+  /** A Claude plan through the local Claude Code: never in production. */
+  claudePlanAllowed: boolean;
   claudeCodePath: string | null;
   model: string | null;
   /** Per task, from STRATA_MODEL_<TASK>. */
@@ -194,6 +196,7 @@ export function loadConfig(
       ? { key: env.ANTHROPIC_ADMIN_KEY, apiKeyId: env.ANTHROPIC_API_KEY_ID ?? null }
       : null,
     claudeBackend,
+    claudePlanAllowed: !production,
     claudeCodePath: env.STRATA_CLAUDE_PATH ?? null,
     model: env.STRATA_MODEL ?? null,
     models: taskModels(env),

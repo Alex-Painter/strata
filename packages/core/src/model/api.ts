@@ -180,6 +180,18 @@ export interface RepoSettingsResponse {
   claudeAvailable: boolean;
 }
 
+/** Which backend runs Strata's Claude calls on this server. */
+export interface ClaudeSettingsResponse {
+  /** "subscription": your own Claude plan, through the Claude Code on this machine. */
+  backend: "api" | "subscription";
+  /** False in production: a Claude plan is for a local Strata only. */
+  planAllowed: boolean;
+  /** Whether the server has an Anthropic API key, for the API backend and as the fallback. */
+  apiKey: boolean;
+  /** The local Claude Code, from `claude auth status`; null when planAllowed is false. */
+  claudeCode: { installed: boolean; signedIn: boolean; plan: boolean } | null;
+}
+
 /** Where the search for your assigned PRs stands. */
 export interface AssignedStatus {
   /** The repos Strata searches. */

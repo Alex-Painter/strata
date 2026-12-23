@@ -1,6 +1,18 @@
 export * from "./api.js";
 export { CHAT_PROMPT_VERSION, checkCitations } from "./chat/chat.js";
-export { type ClaudeCodeAsk, ClaudeCodeError, createClaudeCodeAsk } from "./claude-code.js";
+export {
+  type ClaudeCodeAsk,
+  ClaudeCodeError,
+  type ClaudeCodeStatus,
+  createClaudeCodeAsk,
+  readClaudeCodeStatus,
+} from "./claude-code.js";
+export {
+  type ClaudeBackend,
+  claudeSettingsPath,
+  loadClaudeBackend,
+  saveClaudeBackend,
+} from "./claude-settings.js";
 export { ChatUnavailableError, createEngine } from "./engine.js";
 export { NotImplementedError } from "./errors.js";
 export { type Checkout, CheckoutError, readCheckout } from "./git/checkout.js";

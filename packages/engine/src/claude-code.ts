@@ -195,6 +195,52 @@ function run(
   });
 }
 
+/** Whether the local Claude Code is there and signed in, from `claude auth status`. */
+export interface ClaudeCodeStatus {
+  /** False when the command is not found or does not answer. */
+  installed: boolean;
+  signedIn: boolean;
+  /** True when signed in with a Claude plan, not an API key. */
+  plan: boolean;
+}
+
+/**
+ * Asks `claude auth status --json`. Strata reads only `loggedIn` and
+ * `authMethod`: never a token, email or organization.
+ */
+export async function readClaudeCodeStatus(
+  options: { path?: string; timeoutMs?: number } = {},
+): Promise<ClaudeCodeStatus> {
+  const command = options.path ?? "claude";
+  const cwd = await mkdtemp(join(tmpdir(), "strata-claude-"));
+  try {
+    const stdout = await run(command, ["auth", "status", "--json"], "", {
+      cwd,
+      env: planEnv(process.env),
+      timeoutMs: options.timeoutMs ?? 15_000,
+    });
+    return parseAuthStatus(stdout);
+  } catch {
+    return { installed: false, signedIn: false, plan: false };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+export function parseAuthStatus(stdout: string): ClaudeCodeStatus {
+  let raw: { loggedIn?: unknown; authMethod?: unknown };
+  try {
+    raw = JSON.parse(stdout) as typeof raw;
+  } catch {
+    return { installed: true, signedIn: false, plan: false };
+  }
+  const signedIn = raw.loggedIn === true;
+  const method = typeof raw.authMethod === "string" ? raw.authMethod : "";
+  // With the API key overrides removed, a sign-in that is not an API key is the plan.
+  const plan = signedIn && method !== "none" && !/api.?key/i.test(method);
+  return { installed: true, signedIn, plan };
+}
+
 /** Runs at most `limit` tasks at once; the rest wait in order. */
 function semaphore(limit: number): <T>(task: () => Promise<T>) => Promise<T> {
   let active = 0;

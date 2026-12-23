@@ -14,6 +14,7 @@ import type {
   ChatMessage,
   ChatStreamEvent,
   ChatThread,
+  ClaudeSettingsResponse,
   CreateChangeRequest,
   FileResponse,
   MeResponse,
@@ -111,6 +112,9 @@ const repoPath = (repo: string) => repo.split("/").map(encodeURIComponent).join(
 export const api = {
   me: () => request<MeResponse>("/api/me"),
   /** `repo` is `owner/name`. */
+  claudeSettings: () => request<ClaudeSettingsResponse>("/api/claude"),
+  setClaudeBackend: (backend: ClaudeSettingsResponse["backend"]) =>
+    request<ClaudeSettingsResponse>("/api/claude", post({ backend })),
   repoSettings: (repo: string) =>
     request<RepoSettingsResponse>(`/api/repos/${repoPath(repo)}/settings`),
   setSendCode: (repo: string, sendCodeToAnthropic: boolean) =>
