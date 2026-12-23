@@ -256,12 +256,13 @@ describe("Ask on the Claude plan", () => {
         }),
       },
     } as unknown as Anthropic;
+    const usage: UsageEntry[] = [];
     const chunks = await collect(
       engine({
         claudeBackend: "subscription",
         claudeCodePath,
         anthropicClient: client,
-        recordUsage: () => {},
+        recordUsage: (entry) => usage.push(entry),
       }).chat({ report, history: [], text: "Hi", anchors: [] }),
     );
     expect(chunks[0]).toEqual({
@@ -269,6 +270,9 @@ describe("Ask on the Claude plan", () => {
       text: "Claude plan unavailable, using the API key",
     });
     expect(answerOf(chunks)).toBe("From the API.");
+    // The failed plan call is not a request; the API one is a fallback.
+    expect(usage).toHaveLength(1);
+    expect(usage[0]).toMatchObject({ task: "chat", fallback: true });
   });
 
   it("fails with Claude Code's reason when there is no API key to fall back to", async () => {

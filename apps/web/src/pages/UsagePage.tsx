@@ -116,6 +116,7 @@ function UsageBody({ data }: { data: UsageResponse }) {
     <>
       <Totals data={data} />
       <DayChart data={data} />
+      <BackendTable data={data} />
       <FeatureTable data={data} />
       <ChangeTable data={data} />
     </>
@@ -407,6 +408,56 @@ function NumberHeads() {
       <th className={`${th} text-right`}>Cost</th>
       <th className={`${th} text-right`}>Share</th>
     </>
+  );
+}
+
+/** Your Claude plan next to the API key. Only shown once the plan has been used or tried. */
+function BackendTable({ data }: { data: UsageResponse }) {
+  if (data.fallbacks === 0 && !data.byBackend.some((row) => row.backend === "subscription")) {
+    return null;
+  }
+  return (
+    <section className="grid gap-3" aria-labelledby="backend-h">
+      <h2 id="backend-h" className="h2">
+        Plan and API key
+        <Info text="Requests on your Claude plan cost $0 here, but count towards your plan's limits." />
+      </h2>
+      <div className="list overflow-x-auto">
+        <table className="w-full min-w-[600px] border-collapse text-left">
+          <thead className="text-[12px] text-faint">
+            <tr className="border-b border-line">
+              <th className={th}>Paid by</th>
+              <th className={`${th} text-right`}>Requests</th>
+              <th className={`${th} text-right`}>Input tokens</th>
+              <th className={`${th} text-right`}>Output tokens</th>
+              <th className={`${th} text-right`}>Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.byBackend.map((row) => (
+              <tr key={row.backend} className="border-b border-line last:border-b-0">
+                <td className="whitespace-nowrap px-3 py-1.5 font-medium text-text">
+                  {row.backend === "subscription" ? "Claude plan" : "API key"}
+                </td>
+                <td className={num}>{row.requests}</td>
+                <td className={num}>{tokens(row.inputTokens)}</td>
+                <td className={num}>{tokens(row.outputTokens)}</td>
+                <td className={`${num} text-text`}>
+                  {money(row.costUsd)}
+                  {row.unpriced > 0 ? "*" : ""}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {data.fallbacks > 0 && (
+        <p className="text-[13px] text-faint">
+          {data.fallbacks} {data.fallbacks === 1 ? "request" : "requests"} used the API key because
+          your Claude plan did not answer.
+        </p>
+      )}
+    </section>
   );
 }
 

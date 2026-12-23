@@ -256,6 +256,11 @@ export interface UsageModelRow extends UsageTotals {
   model: string;
 }
 
+/** Requests by who pays: your own Claude plan ($0 here), or the API key. */
+export interface UsageBackendRow extends UsageTotals {
+  backend: "api" | "subscription";
+}
+
 /** One UTC day, with the cost of each task on that day. */
 export interface UsageDayRow extends UsageTotals {
   day: string;
@@ -270,13 +275,17 @@ export interface UsageChangeRow extends UsageTotals {
   title: string | null;
 }
 
-/** What Strata sent to Claude in a period, grouped four ways. Every list is sorted by cost, days newest first. */
+/** What Strata sent to Claude in a period, grouped five ways. Every list is sorted by cost, days newest first. */
 export interface UsageSummary {
   /** ISO time; the period runs from here to now. */
   since: string;
   total: UsageTotals;
   byTask: UsageTaskRow[];
   byModel: UsageModelRow[];
+  /** Cached answers are left out: they used neither. */
+  byBackend: UsageBackendRow[];
+  /** API key requests made because the Claude plan did not answer. */
+  fallbacks: number;
   byDay: UsageDayRow[];
   byChange: UsageChangeRow[];
 }

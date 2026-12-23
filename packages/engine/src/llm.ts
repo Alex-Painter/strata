@@ -89,6 +89,8 @@ export interface UsageEntry {
   changeId?: string;
   /** "subscription" when the request ran on the Claude plan through Claude Code; its costUsd is 0. */
   backend?: "subscription";
+  /** True when the API key answered because the Claude plan did not. */
+  fallback?: true;
 }
 
 /** What one run or chat was for, added to each usage line it writes. */
@@ -229,7 +231,10 @@ export function cachedAsk(llm: LlmSettings, cacheDir: string): AskJson {
     if (!llm.client) throw new ClaudeError("Strata does not have an Anthropic API key.");
     const message = await llm.client.messages.create(body, signal ? { signal } : {});
     // Claude bills a request whatever its answer, so it is logged before the checks.
-    llm.recordUsage(usageEntry(question.task, message.model ?? body.model, message.usage));
+    llm.recordUsage({
+      ...usageEntry(question.task, message.model ?? body.model, message.usage),
+      ...(llm.claudeCode ? { fallback: true as const } : {}),
+    });
     if (message.stop_reason === "refusal") throw new ClaudeError("Claude did not answer.");
     if (message.stop_reason === "max_tokens") {
       throw new ClaudeError("Claude's answer is not complete.");

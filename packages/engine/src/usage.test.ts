@@ -53,6 +53,23 @@ describe("summariseUsage", () => {
     ]);
   });
 
+  it("splits plan and API key requests, and counts fallbacks", () => {
+    const summary = summariseUsage(
+      [
+        entry({ backend: "subscription", costUsd: 0 }),
+        entry({ backend: "subscription", costUsd: 0 }),
+        entry({ fallback: true }),
+        entry({ cached: true, costUsd: 0 }),
+      ],
+      since,
+    );
+    expect(summary.byBackend.map((r) => [r.backend, r.requests, r.costUsd])).toEqual([
+      ["api", 1, 0.5],
+      ["subscription", 2, 0],
+    ]);
+    expect(summary.fallbacks).toBe(1);
+  });
+
   it("keeps the cost of unknown models out of the total and counts them", () => {
     const summary = summariseUsage([entry({ costUsd: null }), entry({})], since);
     expect(summary.total).toMatchObject({ requests: 2, costUsd: 0.5, unpriced: 1 });

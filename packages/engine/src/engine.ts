@@ -209,7 +209,13 @@ export const createEngine: CreateEngine = (config) => {
       }
       if (!runLlm.client)
         throw new ChatUnavailableError("Strata does not have an Anthropic API key.");
-      yield* runChat({ ...chatRun, client: runLlm.client });
+      yield* runChat({
+        ...chatRun,
+        client: runLlm.client,
+        ...(runLlm.claudeCode
+          ? { recordUsage: (entry) => chatRun.recordUsage({ ...entry, fallback: true }) }
+          : {}),
+      });
     },
   };
 };

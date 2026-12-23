@@ -6,6 +6,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type {
+  UsageBackendRow,
   UsageChangeRow,
   UsageDayRow,
   UsageModelRow,
@@ -77,6 +78,8 @@ export function summariseUsage(entries: UsageEntry[], since: Date): UsageSummary
   const total = empty();
   const tasks = new Map<string, UsageTaskRow>();
   const models = new Map<string, UsageModelRow>();
+  const backends = new Map<string, UsageBackendRow>();
+  let fallbacks = 0;
   const days = new Map<string, UsageDayRow>();
   const changes = new Map<string, UsageChangeRow>();
   for (const entry of entries) {
@@ -91,6 +94,9 @@ export function summariseUsage(entries: UsageEntry[], since: Date): UsageSummary
     if (!entry.cached) {
       if (!task.models.includes(entry.model)) task.models.push(entry.model);
       group(models, entry.model, () => ({ model: entry.model, ...empty() }), entry);
+      const backend = entry.backend ?? "api";
+      group(backends, backend, () => ({ backend, ...empty() }), entry);
+      if (entry.fallback) fallbacks += 1;
     }
     const day = entry.at.slice(0, 10);
     const dayRow = group(
@@ -114,6 +120,8 @@ export function summariseUsage(entries: UsageEntry[], since: Date): UsageSummary
     total,
     byTask: byCost(tasks),
     byModel: byCost(models),
+    byBackend: byCost(backends),
+    fallbacks,
     byDay: [...days.values()].sort((a, b) => b.day.localeCompare(a.day)),
     byChange: byCost(changes),
   };

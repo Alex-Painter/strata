@@ -115,6 +115,10 @@ export async function* runChatOnPlan(run: PlanChatRun): AsyncIterable<ChatChunk>
                 queue.push({ type: "text", text });
               }
             } else if (event.type === "result") {
+              if (event.is_error || event.subtype !== "success") {
+                const why = (event.result ?? event.subtype ?? "no reason").slice(0, 300);
+                throw new ClaudeCodeError(`Claude Code did not answer: ${why}`);
+              }
               run.recordUsage?.({
                 ...usageEntry(
                   task,
@@ -124,10 +128,6 @@ export async function* runChatOnPlan(run: PlanChatRun): AsyncIterable<ChatChunk>
                 costUsd: 0,
                 backend: "subscription",
               });
-              if (event.is_error || event.subtype !== "success") {
-                const why = (event.result ?? event.subtype ?? "no reason").slice(0, 300);
-                throw new ClaudeCodeError(`Claude Code did not answer: ${why}`);
-              }
             }
           }
           queue.end();
