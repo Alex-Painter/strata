@@ -6,6 +6,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 export const USAGE = `Usage: strata analyze [input] [options]
+       strata review [input] [options]
        strata stacks <owner/repo> [options]
        strata usage [options]
 
@@ -18,6 +19,10 @@ If you do not give an input, Strata uses the stack around the branch that
 is checked out in --repo-path, or in the current folder. The command prints
 a short form of the stack. Then it writes the review page and the full
 report as JSON. You must set GITHUB_TOKEN.
+
+review: analyses the same input, then reviews it and prints the findings as
+Markdown. This asks Claude, about $1 for a stack of three PRs. It leaves out
+the PRs that you approved, and it posts nothing on GitHub.
 
 stacks: lists all stacks in the PRs that changed in the last 90 days. A
 stack is a set of PRs whose branches feed into each other. You must set
@@ -49,7 +54,7 @@ export type Command =
   | { kind: "stacks"; repo: string; repoPath?: string; json?: string; dataDir?: string }
   | { kind: "usage"; days: number; dataDir?: string }
   | {
-      kind: "analyze";
+      kind: "analyze" | "review";
       /** Without one, the stack around the checkout's branch. */
       input?: string;
       repoPath?: string;
@@ -73,7 +78,12 @@ export function parseCommand(argv: string[]): Command {
   if (values.help || positionals.length === 0) return { kind: "help" };
 
   const [command, input, ...extra] = positionals;
-  if (command !== "analyze" && command !== "stacks" && command !== "usage") {
+  if (
+    command !== "analyze" &&
+    command !== "review" &&
+    command !== "stacks" &&
+    command !== "usage"
+  ) {
     throw new UsageError(`Strata does not know the command "${command}".`);
   }
   if (extra.length > 0)
@@ -113,8 +123,11 @@ export function parseCommand(argv: string[]): Command {
   if (leaf !== undefined && !(Number.isInteger(leaf) && leaf > 0)) {
     throw new UsageError(`--leaf must have a PR number, not "${values.leaf}".`);
   }
+  if (command === "review" && (values.source || values.out || values.json)) {
+    throw new UsageError("review does not accept --source, --out or --json.");
+  }
   return {
-    kind: "analyze",
+    kind: command,
     ...(input ? { input } : {}),
     sources: values.source ?? [],
     ...(values.out ? { out: values.out } : {}),
