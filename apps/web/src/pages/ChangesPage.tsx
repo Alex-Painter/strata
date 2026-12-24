@@ -163,22 +163,10 @@ export function YoursPage({ me }: { me: MeResponse }) {
   );
 }
 
-/**
- * The page's layout: the table or a grid, remembered for each page. `?layout=`
- * wins over the stored choice, so a link can show one design.
- */
+/** The page's layout, rows or the table, remembered for each page. */
 function useLayout(page: "review" | "yours"): [HomeLayout, (layout: HomeLayout) => void] {
-  const [stored, setStored] = useStored<HomeLayout>(`strata-layout-${page}`, "table");
-  const param = new URLSearchParams(window.location.search).get("layout");
-  const layout: HomeLayout = isLayout(param) ? param : isLayout(stored) ? stored : "table";
-  const set = (next: HomeLayout) => {
-    setStored(next);
-    if (!param) return;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("layout");
-    window.history.replaceState(null, "", url);
-  };
-  return [layout, set];
+  const [stored, setStored] = useStored<HomeLayout>(`strata-layout-${page}`, "rows");
+  return [isLayout(stored) ? stored : "rows", setStored];
 }
 
 /** The search box and the layout switch, at the top of each list page. */
@@ -722,7 +710,7 @@ function ChangeTable({ rows: all }: { rows: Row[] }) {
   if (rows.length === 0 && all.length > 0) {
     return <div className="empty">Nothing matches your search.</div>;
   }
-  if (layout !== "table") return <ChangeGrid rows={rows} layout={layout} />;
+  if (layout === "rows") return <ChangeGrid rows={rows} />;
   return (
     <div className="list overflow-x-auto">
       <table

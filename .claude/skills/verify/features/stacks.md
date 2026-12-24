@@ -17,7 +17,7 @@ A stack is a group of PRs whose branches feed into each other. The reviewer give
 
 ## How to get to it (user POV)
 
-- On the home page, choose a stack under "Other stacks in <repo>", or a repo under "Stacks by repo" in the sidebar, or open `/repos/<owner>/<name>`. Choose Analyse on a stack.
+- Choose a repo under "Stacks by repo" in the sidebar, or open `/repos/<owner>/<name>`. Choose Analyse on a stack.
 - `POST /api/changes` with `{"input":"owner/repo#123"}` still makes the Change for any PR or branch.
 - In a Change, choose a PR on the map, or "Whole stack" above it.
 

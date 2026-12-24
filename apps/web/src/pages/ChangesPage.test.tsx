@@ -112,6 +112,9 @@ let status: AssignedStatus;
 const posts: string[] = [];
 
 beforeEach(() => {
+  // Most tests read the table; the rows have their own test.
+  localStorage.setItem("strata-layout-review", JSON.stringify("table"));
+  localStorage.setItem("strata-layout-yours", JSON.stringify("table"));
   status = {
     repos: ["acme/app"],
     running: false,
@@ -141,6 +144,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  localStorage.clear();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
@@ -264,6 +268,35 @@ it("lists your own PRs with their stacks on their own page", async () => {
   act(() => lone.click());
   await flush();
   expect(posts).toContain('/api/changes {"input":"acme/app#60"}');
+  act(() => root.unmount());
+});
+
+it("shows each stack as a row of PR boxes, the trunk PR on the left, by default", async () => {
+  localStorage.clear();
+  const { container, root } = await show("yours");
+  const switcher = container.querySelector('fieldset[aria-label="Layout"]') as HTMLElement;
+  const rows = switcher.querySelector('button[aria-pressed="true"]');
+  expect(rows?.textContent).toBe("Rows");
+  // #50 → #51 is one row: #50, on the trunk, first.
+  const stack = [...container.querySelectorAll("article")].find((a) =>
+    a.textContent?.includes("PR 50"),
+  ) as HTMLElement;
+  // A box's hover lists its facts, joined by " · ".
+  const boxes = [...stack.querySelectorAll("[title*=' · ']")].map((b) => b.getAttribute("title"));
+  expect(boxes.map((t) => t?.split(" ")[0])).toEqual(["#50", "#51"]);
+  // Each box says what GitHub says about that PR.
+  expect(boxes[0]).toContain("No review");
+  expect(boxes[0]).toContain("yours");
+  // The lone #60 is a row with one box.
+  const lone = [...container.querySelectorAll("article")].find((a) =>
+    a.textContent?.includes("My PR 60"),
+  ) as HTMLElement;
+  expect(lone.querySelectorAll("[title*=' · ']")).toHaveLength(1);
+  // The choice is kept for this page.
+  const table = [...switcher.querySelectorAll("button")].find((b) => b.textContent === "Table");
+  act(() => (table as HTMLButtonElement).click());
+  expect(container.querySelector("tbody tr")).not.toBeNull();
+  expect(localStorage.getItem("strata-layout-yours")).toBe('"table"');
   act(() => root.unmount());
 });
 

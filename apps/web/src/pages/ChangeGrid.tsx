@@ -8,42 +8,27 @@ import type { ReviewStatusKind } from "../lib/status";
 import { PrLink, type Row, TONE } from "./ChangesPage";
 
 /**
- * Trial layouts for the list pages: one row for each stack (a lone PR is a
- * stack of one), with one box for each PR, from the PR on the trunk at the
- * left to the tip at the right. Four designs, picked with the layout switch
- * or `?layout=`. They read the same rows as the table, so no new requests.
+ * The list pages as stack rows: one row for each stack (a lone PR is a stack
+ * of one), with one box for each PR, from the PR on the trunk at the left to
+ * the tip at the right. The table is the other layout. Both read the same
+ * rows, so no new requests.
  */
-export type RowLayout = "lanes" | "compact" | "cards" | "status";
-export type HomeLayout = "table" | RowLayout;
+export type HomeLayout = "rows" | "table";
 
 export const LAYOUTS: { id: HomeLayout; label: string; title: string }[] = [
-  { id: "table", label: "Table", title: "The table" },
-  { id: "lanes", label: "1", title: "1: Lanes, boxes in columns by place in the stack" },
-  { id: "compact", label: "2", title: "2: Compact, one line for each stack" },
-  { id: "cards", label: "3", title: "3: Cards, full detail in each box" },
-  { id: "status", label: "4", title: "4: Grouped by status, boxes tinted by state" },
+  { id: "rows", label: "Rows", title: "One row for each stack, one box for each PR" },
+  { id: "table", label: "Table", title: "A table with one line for each stack" },
 ];
 
 export function isLayout(value: string | null): value is HomeLayout {
   return LAYOUTS.some((l) => l.id === value);
 }
 
-export function ChangeGrid({ rows, layout }: { rows: Row[]; layout: RowLayout }) {
-  if (layout === "status") return <StatusGroups rows={rows} />;
-  if (layout === "cards") {
-    return (
-      <div className="grid gap-3">
-        {rows.map((row) => (
-          <CardRow key={row.key} row={row} />
-        ))}
-      </div>
-    );
-  }
-  const Line = layout === "lanes" ? LaneRow : CompactRow;
+export function ChangeGrid({ rows }: { rows: Row[] }) {
   return (
     <div className="list overflow-x-auto">
       {rows.map((row) => (
-        <Line key={row.key} row={row} />
+        <LaneRow key={row.key} row={row} />
       ))}
     </div>
   );
@@ -255,7 +240,7 @@ function Joint({ width = 14 }: { width?: number }) {
   );
 }
 
-/* ---------- 1: Lanes ---------- */
+/* ---------- Rows ---------- */
 
 /** Fixed width so the boxes line up in columns: the trunk PR of every stack in one column. */
 const LANE_BOX = 208;
@@ -288,6 +273,10 @@ function LaneRow({ row }: { row: Row }) {
           </div>
         ))}
       </div>
+      <span className="flex-1" />
+      <span className="flex items-center">
+        <GitHubButton row={row} />
+      </span>
     </RowShell>
   );
 }
@@ -332,261 +321,9 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
   );
 }
 
-/* ---------- 2: Compact ---------- */
-
-/**
- * One 36 px line for each stack: status, title, then small boxes with the
- * PR number, a review mark and a CI dot, coloured along the top by state.
- */
-function CompactRow({ row }: { row: Row }) {
-  return (
-    <RowShell row={row} className="flex min-w-max items-center gap-3 px-3 py-1.5 hover:bg-hover">
-      <span className="flex w-5 shrink-0 justify-center" title={row.status?.detail}>
-        {row.status && <Dot color={STATUS_COLOR[row.status.kind]} size={8} />}
-      </span>
-      <div className="w-80 min-w-0 shrink-0">
-        <RowTitle row={row} className="truncate font-medium text-[13px]" />
-        <div className="truncate text-[11px] text-faint">
-          {row.status?.label} · {authorsOf(row).join(", ")} · <When row={row} />
-        </div>
-      </div>
-      <div className="flex items-center gap-1">
-        {boxesOf(row).map((pr) => (
-          <CompactBox key={pr.number} row={row} pr={pr} />
-        ))}
-      </div>
-      <span className="flex-1" />
-      {row.strata && <span className="pill h-[18px] px-1.5 text-[11px]">{row.strata}</span>}
-      <GitHubButton row={row} />
-    </RowShell>
-  );
-}
-
-function CompactBox({ row, pr }: { row: Row; pr: PathPr }) {
-  const kind = PR_KIND[prKind(pr)];
-  const review = reviewOf(pr);
-  const checks = checksOf(pr);
-  const mine = isMine(row, pr);
-  const done = pr.state !== "open";
-  return (
-    <a
-      href={prUrl(row.repo, pr.number)}
-      target="_blank"
-      rel="noreferrer"
-      title={boxTitle(row, pr)}
-      className={`inline-flex h-7 w-[76px] items-center gap-1 rounded border bg-raised px-1.5 font-mono text-[11px] hover:text-text ${
-        mine ? "border-accent-line text-text" : "border-line text-muted"
-      } ${pr.draft ? "border-dashed" : ""} ${done ? "line-through opacity-55" : ""}`}
-      style={{ boxShadow: `inset 0 2px 0 ${kind.color}` }}
-    >
-      #{pr.number}
-      <span className="flex-1" />
-      <span style={{ color: review.color }}>{review.mark}</span>
-      <Dot color={checks?.color ?? "var(--line-2)"} size={6} />
-    </a>
-  );
-}
-
-/* ---------- 3: Cards ---------- */
-
-/**
- * A card for each stack: a header line, then the PRs as equal boxes across
- * the full width, each with its title, review, CI, author and age.
- */
-function CardRow({ row }: { row: Row }) {
-  const boxes = boxesOf(row);
-  return (
-    <RowShell
-      row={row}
-      className="rounded-lg border border-line bg-raised p-3 transition-colors hover:border-line-2"
-    >
-      <div className="mb-2.5 flex items-center gap-3">
-        <RowTitle row={row} className="min-w-0 truncate font-medium" />
-        <StatusLabel row={row} className="shrink-0 text-[12px]" />
-        <span className="flex-1" />
-        <span className="shrink-0 text-[12px] text-muted">
-          <When row={row} />
-        </span>
-        {row.strata && <span className="pill h-[18px] px-1.5 text-[11px]">{row.strata}</span>}
-        <GitHubButton row={row} />
-      </div>
-      <div className="flex items-stretch overflow-x-auto">
-        {boxes.map((pr, i) => (
-          <div key={pr.number} className="flex min-w-[200px] max-w-[440px] flex-1 items-stretch">
-            {i > 0 && <Joint width={18} />}
-            <CardBox row={row} pr={pr} position={i + 1} total={boxes.length} />
-          </div>
-        ))}
-      </div>
-    </RowShell>
-  );
-}
-
-function CardBox({
-  row,
-  pr,
-  position,
-  total,
-}: {
-  row: Row;
-  pr: PathPr;
-  position: number;
-  total: number;
-}) {
-  const kind = PR_KIND[prKind(pr)];
-  const review = reviewOf(pr);
-  const checks = checksOf(pr);
-  const mine = isMine(row, pr);
-  const done = pr.state !== "open";
-  return (
-    <div
-      title={boxTitle(row, pr)}
-      className={`flex min-w-0 flex-1 flex-col gap-1.5 rounded-md border p-2.5 text-[12px] ${
-        mine ? "border-accent-line bg-accent-soft" : "border-line bg-surface"
-      } ${pr.draft ? "border-dashed" : ""}`}
-    >
-      <div className="flex items-center gap-1.5 text-[11px] text-faint">
-        <span className="font-mono text-muted">
-          <PrLink repo={row.repo} number={pr.number} />
-        </span>
-        {total > 1 && (
-          <span>
-            {position}/{total}
-          </span>
-        )}
-        <span className="flex-1" />
-        {mine && <span className="font-medium text-accent">{mineWords(row).long}</span>}
-        <span style={{ color: kind.color }}>{kind.label}</span>
-      </div>
-      <p className={`line-clamp-2 leading-snug ${done ? "text-faint line-through" : "text-text"}`}>
-        {pr.title ?? `#${pr.number}`}
-      </p>
-      <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
-        <span style={{ color: review.color }}>
-          {review.mark} {review.label}
-        </span>
-        {checks && (
-          <span className="flex items-center gap-1">
-            <Dot color={checks.color} size={6} />
-            {checks.label}
-          </span>
-        )}
-        <span className="flex-1" />
-        <span className="text-faint">
-          {pr.author}
-          {pr.createdAt && ` · ${ago(pr.createdAt)}`}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-/* ---------- 4: Status groups ---------- */
-
-const GROUP_ORDER: ReviewStatusKind[] = [
-  "needs-you",
-  "changes-requested",
-  "checks-failed",
-  "needs-review",
-  "reviewed",
-  "ready",
-  "draft",
-  "merged",
-  "closed",
-];
-
-/**
- * Rows grouped under their status, in the order you act on them. Each box is
- * tinted by its own PR's state, so the PR that holds a stack up stands out.
- */
-function StatusGroups({ rows }: { rows: Row[] }) {
-  const groups = GROUP_ORDER.map((kind) => ({
-    kind,
-    label: rows.find((row) => row.status?.kind === kind)?.status?.label ?? "",
-    rows: rows.filter((row) => row.status?.kind === kind),
-  })).filter((g) => g.rows.length > 0);
-  const none = rows.filter((row) => !row.status);
-  if (none.length > 0) groups.push({ kind: "needs-review", label: "No status", rows: none });
-  return (
-    <div className="grid gap-4">
-      {groups.map((group) => (
-        <div key={group.label} className="grid gap-1.5">
-          <h3 className={`flex items-center gap-2 font-medium text-[12px] ${TONE[group.kind]}`}>
-            <Dot color={STATUS_COLOR[group.kind]} size={8} />
-            {group.label}
-            <span className="text-faint">{group.rows.length}</span>
-          </h3>
-          <div className="list overflow-x-auto">
-            {group.rows.map((row) => (
-              <TintRow key={row.key} row={row} />
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function TintRow({ row }: { row: Row }) {
-  return (
-    <RowShell row={row} className="flex min-w-max items-center gap-3 px-3 py-2 hover:bg-hover">
-      <div className="w-64 min-w-0 shrink-0">
-        <RowTitle row={row} className="truncate font-medium text-[13px]" />
-        <div className="truncate text-[11px] text-faint">
-          {authorsOf(row).join(", ")} · <When row={row} />
-          {row.strata && ` · ${row.strata}`}
-        </div>
-      </div>
-      <div className="flex items-center">
-        {boxesOf(row).map((pr, i) => (
-          <div key={pr.number} className="flex items-center">
-            {i > 0 && <Joint width={10} />}
-            <TintBox row={row} pr={pr} />
-          </div>
-        ))}
-      </div>
-      <span className="flex-1" />
-      <GitHubButton row={row} />
-    </RowShell>
-  );
-}
-
-function TintBox({ row, pr }: { row: Row; pr: PathPr }) {
-  const kind = PR_KIND[prKind(pr)];
-  const review = reviewOf(pr);
-  const checks = checksOf(pr);
-  const mine = isMine(row, pr);
-  return (
-    <a
-      href={prUrl(row.repo, pr.number)}
-      target="_blank"
-      rel="noreferrer"
-      title={boxTitle(row, pr)}
-      className={`flex h-[42px] w-[132px] flex-col justify-center rounded-md border px-2 text-[11px] hover:brightness-95 ${
-        pr.draft ? "border-dashed" : ""
-      }`}
-      style={{
-        background: `color-mix(in srgb, ${kind.color} 12%, var(--raised))`,
-        borderColor: mine ? "var(--accent)" : `color-mix(in srgb, ${kind.color} 35%, var(--line))`,
-      }}
-    >
-      <span className="flex items-center gap-1 font-mono text-text">
-        #{pr.number}
-        <span className="flex-1" />
-        {mine && <span className="font-sans font-medium text-accent">{mineWords(row).short}</span>}
-        <span style={{ color: review.color }}>{review.mark}</span>
-        <Dot color={checks?.color ?? "var(--line-2)"} size={6} />
-      </span>
-      <span className="truncate" style={{ color: kind.color }}>
-        {kind.label}
-      </span>
-    </a>
-  );
-}
-
 /* ---------- Switch ---------- */
 
-/** The table or one of the four row designs; a dev toggle while they're on trial. */
+/** Rows or the table, for the list on this page. */
 export function LayoutSwitch({
   layout,
   onChange,
