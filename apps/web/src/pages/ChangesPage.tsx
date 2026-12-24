@@ -222,7 +222,7 @@ function WaitingOnYou({
   return (
     <section className="grid gap-3" aria-labelledby="waiting-h">
       <div className="flex items-center gap-3">
-        <h2 id="waiting-h" className="h2 flex-1">
+        <h2 id="waiting-h" className="h2 flex-1 text-[15px]">
           Waiting on you
         </h2>
         <label className="flex items-center gap-1.5 text-[13px] text-muted">
@@ -260,7 +260,7 @@ function Approved({ changes }: { changes: ChangeSummary[] }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="grid gap-3" aria-labelledby="approved-h">
-      <h2 id="approved-h" className="h2 flex items-center gap-1">
+      <h2 id="approved-h" className="h2 flex items-center gap-1 text-[15px]">
         <button
           type="button"
           className="flex items-center gap-1.5"
@@ -483,7 +483,7 @@ function YourPrs({ repos, errors }: { repos: YourRepo[]; errors: string[] }) {
         if (inGroup.length === 0) return null;
         return (
           <section key={group.id} className="grid gap-3" aria-labelledby={`yours-${group.id}`}>
-            <h2 id={`yours-${group.id}`} className="h2 flex items-center gap-1.5">
+            <h2 id={`yours-${group.id}`} className="h2 flex items-center gap-1.5 text-[15px]">
               {group.label}
               <span className="text-muted">{inGroup.length}</span>
               <Info text={group.info} />
@@ -942,21 +942,21 @@ function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: bo
           {withMerge && <col className="w-44" />}
           <col className="w-10" />
         </colgroup>
-        <thead className="text-[12px] text-faint">
+        <thead className="text-[14px] text-faint">
           <tr className="border-b border-line">
-            <th className="px-3 py-1.5 font-normal">Change</th>
-            <th className="px-3 py-1.5 font-normal">Author</th>
-            <th className="px-3 py-1.5 font-normal">In stack</th>
-            <th className="px-3 py-1.5 font-normal">Opened</th>
-            {withRequested && <th className="px-3 py-1.5 font-normal">Requested</th>}
-            <th className="px-3 py-1.5 font-normal">Status</th>
-            <th className="px-3 py-1.5 font-normal">Strata</th>
+            <th className="px-3 py-2 font-normal">Change</th>
+            <th className="px-3 py-2 font-normal">Author</th>
+            <th className="px-3 py-2 font-normal">In stack</th>
+            <th className="px-3 py-2 font-normal">Opened</th>
+            {withRequested && <th className="px-3 py-2 font-normal">Requested</th>}
+            <th className="px-3 py-2 font-normal">Status</th>
+            <th className="px-3 py-2 font-normal">Strata</th>
             {withMerge && (
-              <th className="px-3 py-1.5 font-normal">
+              <th className="px-3 py-2 font-normal">
                 <span className="sr-only">Merge</span>
               </th>
             )}
-            <th className="px-3 py-1.5 font-normal">
+            <th className="px-3 py-2 font-normal">
               <span className="sr-only">GitHub</span>
             </th>
           </tr>
@@ -978,7 +978,7 @@ function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: bo
                   else row.onOpen?.();
                 }}
               >
-                <td className="min-w-0 px-3 py-1.5">
+                <td className="min-w-0 px-3 py-2.5">
                   {row.href ? (
                     <Link href={row.href} className="block truncate font-medium text-text">
                       {row.title}
@@ -992,7 +992,7 @@ function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: bo
                       {row.title}
                     </button>
                   )}
-                  <span className="block truncate text-[13px] text-faint">
+                  <span className="block truncate text-[14px] text-faint">
                     <span className="font-mono">
                       {row.repo}
                       <PrLink repo={row.repo} number={row.rootPr} />
@@ -1007,13 +1007,13 @@ function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: bo
                   </span>
                 </td>
                 <td
-                  className="truncate px-3 py-1.5 text-[13px] text-muted"
+                  className="truncate px-3 py-2.5 text-[14px] text-muted"
                   title={authors.join(", ")}
                 >
                   {authors.join(", ")}
                 </td>
                 <td
-                  className="px-3 py-1.5 font-mono text-[13px] text-muted"
+                  className="px-3 py-2.5 font-mono text-[14px] text-muted"
                   title={row.place?.detail}
                 >
                   {row.place && (
@@ -1023,29 +1023,29 @@ function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: bo
                     </span>
                   )}
                 </td>
-                <td className="px-3 py-1.5 text-[13px] text-muted" title={opened}>
+                <td className="px-3 py-2.5 text-[14px] text-muted" title={opened}>
                   {opened ? ago(opened) : ""}
                 </td>
                 {withRequested && (
-                  <td className="px-3 py-1.5 text-[13px] text-muted" title={row.requested?.detail}>
+                  <td className="px-3 py-2.5 text-[14px] text-muted" title={row.requested?.detail}>
                     {row.requested ? ago(row.requested.at) : ""}
                   </td>
                 )}
                 <td
-                  className={`truncate px-3 py-1.5 text-[13px] ${row.status ? TONE[row.status.kind] : ""}`}
+                  className={`truncate px-3 py-2.5 text-[14px] ${row.status ? TONE[row.status.kind] : ""}`}
                   title={row.status?.detail}
                 >
                   {row.status?.label}
                 </td>
-                <td className="px-3 py-1.5">
+                <td className="px-3 py-2.5">
                   {row.strata && <span className="pill">{row.strata}</span>}
                 </td>
                 {withMerge && (
-                  <td className="min-w-0 px-3 py-1.5">
+                  <td className="min-w-0 px-3 py-2.5">
                     {row.merge && <TableMerge merge={row.merge} />}
                   </td>
                 )}
-                <td className="px-2 py-1.5 text-right">
+                <td className="px-2 py-2.5 text-right">
                   <a
                     href={prUrl(row.repo, row.githubPr)}
                     target="_blank"
