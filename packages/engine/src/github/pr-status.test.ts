@@ -48,6 +48,14 @@ it("reads each PR's lines and reviewers, telling bots from people", async () => 
             reviewDecision: null,
             additions: 30,
             deletions: 4,
+            // Tests are left out of the lines; other files stay in.
+            files: {
+              nodes: [
+                { path: "src/cache.ts", additions: 20, deletions: 2 },
+                { path: "src/cache.test.ts", additions: 8, deletions: 1 },
+                { path: "tests/test_cache.py", additions: 1, deletions: 0 },
+              ],
+            },
             reviewers: {
               nodes: [
                 {
@@ -68,8 +76,8 @@ it("reads each PR's lines and reviewers, telling bots from people", async () => 
   } as unknown as GitHubPort;
   const status = await readPrStatus(port, "acme/app", [5]);
   expect(status.get(5)).toMatchObject({
-    additions: 30,
-    deletions: 4,
+    additions: 21,
+    deletions: 3,
     reviewers: [
       { login: "maya", avatarUrl: "a", bot: false, state: "approved" },
       { login: "ci", avatarUrl: null, bot: true, state: "commented" },

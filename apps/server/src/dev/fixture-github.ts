@@ -158,6 +158,8 @@ demo.github.prs.push(
     commits: rollup("SUCCESS"),
     additions: 42,
     deletions: 7,
+    // 12 of its lines are tests, so its box says +30 −7.
+    files: { nodes: [{ path: "tests/test_cache.py", additions: 12, deletions: 0 }] },
     reviewers: reviewers(reviewer("maya", "APPROVED"), reviewer("review-bot", "APPROVED", true)),
     updatedAt: "2026-10-01T00:50:00Z",
   }),

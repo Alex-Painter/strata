@@ -55,7 +55,10 @@ export interface StackPr {
    */
   latestReview?: "approved" | "changes-requested" | null;
   checks: "success" | "failure" | "pending" | null;
-  /** Lines added and removed, as GitHub counts them. Missing on PRs read before Strata kept them. */
+  /**
+   * Lines added and removed, as GitHub counts them, less the files Strata's
+   * default layer rules put in Tests. Missing on PRs read before Strata kept them.
+   */
   additions?: number;
   deletions?: number;
   /** Each reviewer's latest review, oldest first. Missing on PRs read before Strata kept them. */

@@ -6,6 +6,8 @@ import type { AuthoredPr } from "@strata/core";
 import { VIEWER_QUERY, type ViewerPage } from "./assigned.js";
 import {
   CHECKS,
+  type FileNodes,
+  implementationSize,
   type PageInfo,
   PR_DETAIL_FIELDS,
   REVIEWS,
@@ -46,6 +48,7 @@ export interface AuthoredNode {
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   additions?: number;
   deletions?: number;
+  files?: FileNodes | null;
   reviewers?: ReviewerNodes | null;
   commits: { nodes: ({ commit: { statusCheckRollup: { state: string } | null } } | null)[] };
 }
@@ -99,8 +102,7 @@ function toAuthoredPr(node: AuthoredNode): AuthoredPr {
     updatedAt: node.updatedAt,
     review: node.reviewDecision ? REVIEWS[node.reviewDecision] : null,
     checks: rollup ? (CHECKS[rollup] ?? null) : null,
-    additions: node.additions,
-    deletions: node.deletions,
+    ...implementationSize(node),
     reviewers: reviewersOf(node.reviewers),
   };
 }

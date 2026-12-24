@@ -333,13 +333,13 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
   );
 }
 
-/** "+42 −7": lines added and removed, as GitHub counts them. */
+/** "+42 −7": lines added and removed, tests left out. */
 function Size({ pr }: { pr: PathPr }) {
   if (pr.additions === undefined || pr.deletions === undefined) return null;
   return (
     <span
       className="font-mono tabular-nums"
-      title={`${pr.additions} lines added, ${pr.deletions} removed`}
+      title={`${pr.additions} lines added, ${pr.deletions} removed, not counting tests`}
     >
       <span className="text-add">+{pr.additions}</span>{" "}
       <span className="text-del">−{pr.deletions}</span>

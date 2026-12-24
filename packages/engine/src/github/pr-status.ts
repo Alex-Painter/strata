@@ -6,6 +6,8 @@
 import type { PathPr } from "@strata/core";
 import {
   CHECKS,
+  type FileNodes,
+  implementationSize,
   LATEST_REVIEWS,
   type LatestReviews,
   latestReviewOf,
@@ -44,6 +46,7 @@ export interface StatusNode {
   latestOpinionatedReviews?: LatestReviews | null;
   additions?: number;
   deletions?: number;
+  files?: FileNodes | null;
   reviewers?: ReviewerNodes | null;
   commits: { nodes: ({ commit: { statusCheckRollup: { state: string } | null } } | null)[] };
 }
@@ -105,8 +108,7 @@ function toStatus(node: StatusNode): PrStatus {
     review: node.reviewDecision ? REVIEWS[node.reviewDecision] : null,
     latestReview: latestReviewOf(node.latestOpinionatedReviews),
     checks: rollup ? (CHECKS[rollup] ?? null) : null,
-    additions: node.additions,
-    deletions: node.deletions,
+    ...implementationSize(node),
     reviewers: reviewersOf(node.reviewers),
   };
 }

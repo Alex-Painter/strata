@@ -419,6 +419,7 @@ function authoredSearch(
     reviewDecision: pr.reviewDecision,
     additions: pr.additions,
     deletions: pr.deletions,
+    files: pr.files,
     reviewers: pr.reviewers,
     commits: pr.commits,
   }));

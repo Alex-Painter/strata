@@ -3,7 +3,13 @@
  * shapes to the core model. Retarget events only exist in GraphQL (the REST
  * timeline doesn't name the old base), which is why the index uses it.
  */
-import type { BaseChange, ForcePush, PrReviewer, StackPr } from "@strata/core";
+import {
+  type BaseChange,
+  createPathClassifier,
+  type ForcePush,
+  type PrReviewer,
+  type StackPr,
+} from "@strata/core";
 
 const TIMELINE_FIELDS = `
   pageInfo { hasNextPage endCursor }
@@ -23,10 +29,12 @@ const TIMELINE_ITEMS = "itemTypes: [BASE_REF_CHANGED_EVENT, HEAD_REF_FORCE_PUSHE
 export const LATEST_REVIEWS = "latestOpinionatedReviews(first: 20) { nodes { state } }";
 
 /**
- * Lines added and removed, and each reviewer's latest review with who they
- * are (a person or a bot) and their avatar, for the PR boxes on the list pages.
+ * Lines added and removed, with each file's own so tests can be left out,
+ * and each reviewer's latest review with who they are (a person or a bot)
+ * and their avatar, for the PR boxes on the list pages.
  */
 export const PR_DETAIL_FIELDS = `additions deletions
+        files(first: 100) { nodes { path additions deletions } }
         reviewers: latestReviews(first: 20) { nodes { state author { __typename login avatarUrl(size: 48) } } }`;
 
 export interface ReviewerNodes {
@@ -36,6 +44,33 @@ export interface ReviewerNodes {
         author: { __typename: string; login: string; avatarUrl?: string | null } | null;
       } | null)[]
     | null;
+}
+
+export interface FileNodes {
+  nodes: ({ path: string; additions: number; deletions: number } | null)[] | null;
+}
+
+/** Strata's default layer rules, which put test files in Tests. */
+const layerOf = createPathClassifier();
+
+/**
+ * The PR's lines without its test files: GitHub's totals less the lines of
+ * each file the layer rules put in Tests. GitHub lists up to 100 files, so a
+ * test file past those still counts. Missing when GitHub gave no totals.
+ */
+export function implementationSize(node: {
+  additions?: number;
+  deletions?: number;
+  files?: FileNodes | null;
+}): { additions?: number; deletions?: number } {
+  if (node.additions === undefined || node.deletions === undefined) return {};
+  let { additions, deletions } = node;
+  for (const file of node.files?.nodes ?? []) {
+    if (!file || layerOf(file.path).layer !== "tests") continue;
+    additions -= file.additions;
+    deletions -= file.deletions;
+  }
+  return { additions, deletions };
 }
 
 const REVIEWER_STATES: Record<string, PrReviewer["state"]> = {
@@ -136,6 +171,7 @@ export interface PrNode {
   latestOpinionatedReviews?: LatestReviews | null;
   additions?: number;
   deletions?: number;
+  files?: FileNodes | null;
   reviewers?: ReviewerNodes | null;
   commits: {
     nodes: ({ commit: { statusCheckRollup: { state: string } | null } } | null)[];
@@ -227,8 +263,7 @@ export function toStackPr(node: PrNode, events: (TimelineNode | null)[]): StackP
     review: node.reviewDecision ? REVIEWS[node.reviewDecision] : null,
     latestReview: latestReviewOf(node.latestOpinionatedReviews),
     checks: rollup ? (CHECKS[rollup] ?? null) : null,
-    additions: node.additions,
-    deletions: node.deletions,
+    ...implementationSize(node),
     reviewers: reviewersOf(node.reviewers),
   };
 }
