@@ -261,9 +261,6 @@ export function Workspace({
       case "s":
         setDisplay({ ...display, seams: !display.seams });
         break;
-      case "m":
-        if (stack) setDisplay({ ...display, matrix: !display.matrix });
-        break;
       case "\\":
         if (changeId) setPanel(!panel);
         break;
@@ -355,16 +352,6 @@ export function Workspace({
       },
       { id: "theme", group: "Theme", label: "Switch theme", icon: "theme", run: toggleTheme },
     ];
-    if (stack) {
-      list.splice(list.length - 3, 0, {
-        id: "matrix",
-        group: "Display",
-        label: display.matrix ? "Hide layers by PR" : "Show layers by PR",
-        icon: "sliders",
-        hint: "M",
-        run: () => setDisplay({ ...display, matrix: !display.matrix }),
-      });
-    }
     if (!changeId) return list.filter((command) => command.id !== "panel");
     list.push({
       id: "new-thread",
@@ -402,7 +389,6 @@ export function Workspace({
       onLayer: (to: LayerId) => go({ layer: to }),
       onScope: scope,
       onCite: cite,
-      matrix: display.matrix && pr === null,
     };
 
   return (
@@ -558,12 +544,6 @@ export function Workspace({
             {display.seams && (
               <Chip label="PR seams" onRemove={() => setDisplay({ ...display, seams: false })} />
             )}
-            {display.matrix && stack && pr === null && layer === null && (
-              <Chip
-                label="Layers by PR"
-                onRemove={() => setDisplay({ ...display, matrix: false })}
-              />
-            )}
             {!display.fold && (
               <Chip
                 label="Mechanical unfolded"
@@ -587,7 +567,6 @@ export function Workspace({
                   display={display}
                   onChange={setDisplay}
                   onClose={() => setDisplayOpen(false)}
-                  matrixAvailable={stack !== null}
                 />
               )}
             </div>

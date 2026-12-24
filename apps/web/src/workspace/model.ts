@@ -30,15 +30,13 @@ export type Selection =
 
 /** Secondary options, behind the Display popover. */
 export interface Display {
-  /** The layer by PR matrix, in the whole-stack scope. */
-  matrix: boolean;
   /** Which PR each hunk came from, or which later PR revised it. */
   seams: boolean;
   /** Mechanical files and hunks start folded with their reason. */
   fold: boolean;
 }
 
-export const DEFAULT_DISPLAY: Display = { matrix: false, seams: false, fold: true };
+export const DEFAULT_DISPLAY: Display = { seams: false, fold: true };
 
 /** The diff in scope: the whole stack's (or range's), or one PR's own. */
 export interface ScopedDiff {

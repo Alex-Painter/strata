@@ -197,6 +197,7 @@ export async function stackReport(
     sources: [...(options.sources ?? []), ...why.sources],
     ...(read ? { verification: verification as Verification } : {}),
     ...(why.why.length > 0 ? { why: why.why } : {}),
+    ...(summaries.brief.length > 0 ? { brief: summaries.brief } : {}),
     summary: summaries.summary,
     guide: summaries.guide,
     layerSummaries: [],

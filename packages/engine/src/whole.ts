@@ -100,6 +100,7 @@ export async function summarise(
   const groups = whole ? guideGroups(whole) : [];
   return {
     name: null,
+    brief: [],
     summary: [],
     guide: ruleGuide(groups),
     parts: new Map(),

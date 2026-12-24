@@ -120,7 +120,14 @@ function wholeStack(prompt: string) {
       ],
     }));
   // The same as the bottom PR's title, so the verify steps read the same with or without Claude.
-  return { name: "Cache forecasts per account", summary, sections };
+  // The shortest context level: one sentence about the whole change, citing every group's first hunk.
+  const brief = [
+    {
+      text: `Changes ${cited.length} groups of files as one change.`,
+      hunks: cited.flatMap((group) => group.hunks.slice(0, 1)),
+    },
+  ];
+  return { name: "Cache forecasts per account", brief, summary, sections };
 }
 
 function partSummary(prompt: string) {

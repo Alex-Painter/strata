@@ -1,6 +1,7 @@
 import type {
   ApprovalState,
   ChangeReport,
+  ReviewComment,
   ReviewFinding,
   ReviewRound,
   ReviewRunsResponse,
@@ -10,7 +11,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ApprovalsView } from "./Approve";
-import { FindingList, RunReview } from "./Findings";
+import { FindingList, StackReview, suggestVerdict } from "./Findings";
 
 const HEAD = "2".repeat(40);
 const hunk = {
@@ -87,12 +88,48 @@ const approvals = (state: ApprovalState, liveHead = HEAD): ApprovalsView => ({
   approve: () => {},
 });
 
+/** Both PRs of the path, each open to your approval. */
+const both = (approve: ApprovalsView["approve"] = () => {}): ApprovalsView => ({
+  ...approvals({ kind: "can-approve" }),
+  data: {
+    viewer: "alex",
+    prs: [2, 3].map((number) => ({
+      number,
+      url: "",
+      analysedHead: HEAD,
+      liveHead: HEAD,
+      review: null,
+      state: { kind: "can-approve" as const },
+    })),
+  },
+  approve,
+});
+const pendingOn = (pr: number, findingId: string): ReviewComment => ({
+  id: `cmt_${findingId}`,
+  changeId: "chg_1",
+  pr,
+  path: "app/cache.py",
+  line: 1,
+  side: "RIGHT",
+  body: "b",
+  messageId: null,
+  findingId,
+  commitOid: HEAD,
+  state: "pending",
+  url: null,
+  createdAt: "2026-12-23T10:00:00Z",
+});
+
 let runs: ReviewRunsResponse;
+let comments: ReviewComment[];
+let reviews: unknown[];
 let ticks: unknown[];
 let starts: number;
 let refusal: string | null;
 beforeEach(() => {
   runs = { latest: null, run: null };
+  comments = [];
+  reviews = [];
   ticks = [];
   starts = 0;
   refusal = null;
@@ -118,6 +155,12 @@ beforeEach(() => {
         if (!found) return Response.json({ error: "Not found." }, { status: 404 });
         found.commentState = ticked ? "pending" : null;
         return Response.json(found);
+      }
+      if (url === "/api/changes/chg_1/comments") return Response.json(comments);
+      if (url === "/api/changes/chg_1/review") {
+        const body = JSON.parse(String(init?.body));
+        reviews.push(body);
+        return Response.json({ url: "u", event: body.event, posted: [], approvals: both().data });
       }
       return Response.json([]);
     }),
@@ -236,24 +279,89 @@ it("offers the new commits, and says what a later round found", async () => {
   expect(container.textContent).toContain("Ready to merge");
 });
 
-it("gives each PR's verdict on the Change, tip first", async () => {
-  runs.latest = round([finding("a"), finding("b"), finding("c", { verdict: "follow-up", pr: 3 })], {
-    skipped: [],
-    leftOut: [{ title: "Slow query", reason: "The code it names is not in this Change." }],
-    changed: "The cache key has a version.",
-  });
-  const scoped: number[] = [];
-  const container = await mount(
-    <RunReview changeId="chg_1" report={report} onScope={(n) => scoped.push(n)} />,
+const stack = (view?: ApprovalsView, onScope: (pr: number | null) => void = () => {}) => (
+  <StackReview
+    changeId="chg_1"
+    report={report}
+    approvals={view}
+    onCite={() => {}}
+    onScope={onScope}
+  />
+);
+
+it("says there is no review yet, and offers to run one", async () => {
+  const container = await mount(stack(both()));
+  expect(container.textContent).toContain("No review yet.");
+  expect(button("Run review")).toBeDefined();
+  expect(container.querySelector(".send-bar")).toBeNull();
+});
+
+it("lists every PR's findings on the stack, grouped and coloured by what to do", async () => {
+  runs.latest = round(
+    [
+      finding("a", { verdict: "skip" }),
+      finding("b", { verdict: "follow-up", pr: 3 }),
+      finding("c", { verdict: "follow-up", nature: "product", pr: 3 }),
+      finding("d"),
+    ],
+    {
+      leftOut: [{ title: "Slow query", reason: "The code it names is not in this Change." }],
+      changed: "The cache key has a version.",
+    },
   );
-  const rows = [...container.querySelectorAll(".lrow")];
-  expect(rows.map((r) => r.textContent)).toEqual([
-    "#3PR 3Ready to merge",
-    "#2PR 2Needs fixes2 Fix now",
+  const scoped: Array<number | null> = [];
+  const container = await mount(stack(both(), (n) => scoped.push(n)));
+  const groups = [...container.querySelectorAll<HTMLElement>(".finding-group")];
+  expect(groups.map((g) => [g.dataset.kind, g.querySelector("h3")?.textContent])).toEqual([
+    ["fix-now", "Fix now1· Ticked for you"],
+    ["call", "Your call1· A product question"],
+    ["follow-up", "Follow-up1· Can wait"],
+    ["skip", "Skip1· Not worth a comment"],
   ]);
-  expect(container.textContent).toContain("3 open findings · round 1");
+  expect(groups[1]?.textContent).toContain("Title c");
+  expect(container.textContent).toContain("4 open findings · round 1");
   expect(container.textContent).toContain("1 finding left out by the checks");
   expect(container.textContent).toContain("The cache key has a version.");
-  act(() => (rows[1] as HTMLElement).click());
-  expect(scoped).toEqual([2]);
+  // Which PR a finding is on is a small link, not a place to go first.
+  act(() => button("#3")?.click());
+  expect(scoped).toEqual([3]);
+});
+
+it("suggests Comment while a ticked Fix now finding is open, and sends each PR its comments", async () => {
+  runs.latest = round([finding("a"), finding("b", { verdict: "follow-up", pr: 3 })]);
+  comments = [pendingOn(2, "a"), pendingOn(3, "b")];
+  const container = await mount(stack(both()));
+  const bar = container.querySelector(".send-bar");
+  expect(bar?.textContent).toContain("2 comments to post");
+  expect(bar?.textContent).toContain("on #2, #3");
+  expect(bar?.textContent).toContain("Suggested: Comment. A Fix now finding is still open.");
+  expect(button("Comment")?.className).toContain("primary");
+  expect(button("Approve with comments")?.className).not.toContain("primary");
+  await act(async () => button("Comment")?.click());
+  await flush();
+  expect(reviews).toEqual([
+    { pr: 2, headOid: HEAD, event: "COMMENT", body: "", commentIds: ["cmt_a"] },
+    { pr: 3, headOid: HEAD, event: "COMMENT", body: "", commentIds: ["cmt_b"] },
+  ]);
+});
+
+it("suggests Approve when nothing ticked blocks, and approves the stack", async () => {
+  runs.latest = round([finding("a"), finding("b", { verdict: "follow-up", pr: 3 })]);
+  comments = [pendingOn(3, "b")];
+  const sent: unknown[] = [];
+  await mount(stack(both((prs, from) => sent.push([prs.map((p) => p.number), from]))));
+  expect(button("Approve with comments")?.className).toContain("primary");
+  act(() => button("Approve with comments")?.click());
+  expect(sent).toEqual([[[2, 3], "stack"]]);
+});
+
+it("suggests a verdict from the ticks alone", () => {
+  const fix = finding("a");
+  const fixed = finding("b", { status: "fixed" });
+  const later = finding("c", { verdict: "follow-up" });
+  const all = [fix, fixed, later];
+  expect(suggestVerdict(all, [])).toBe("approve");
+  expect(suggestVerdict(all, [{ findingId: "c" }])).toBe("approve");
+  expect(suggestVerdict(all, [{ findingId: "b" }])).toBe("approve");
+  expect(suggestVerdict(all, [{ findingId: "a" }, { findingId: null }])).toBe("comment");
 });

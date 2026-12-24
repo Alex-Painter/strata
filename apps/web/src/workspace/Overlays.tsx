@@ -7,13 +7,10 @@ export function DisplayPopover({
   display,
   onChange,
   onClose,
-  matrixAvailable,
 }: {
   display: Display;
   onChange: (display: Display) => void;
   onClose: () => void;
-  /** The matrix needs PRs: a range has none. */
-  matrixAvailable: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -49,13 +46,6 @@ export function DisplayPopover({
       aria-label="Display"
       className="pop top-10 right-2 grid w-[300px] gap-0.5 p-1.5"
     >
-      {row(
-        "matrix",
-        "Layers by PR",
-        "Shows on the overview which PR changes which layer.",
-        "M",
-        !matrixAvailable,
-      )}
       {row(
         "seams",
         "PR seams",
@@ -185,7 +175,6 @@ export const KEYS: Array<[keys: string[], action: string]> = [
   [["O"], "Overview"],
   [["V"], "Display options"],
   [["S"], "PR seams"],
-  [["M"], "Layers by PR"],
   [["\\"], "Show or hide the chat"],
   [["N"], "New chat thread"],
   [["Esc"], "Go back one step"],

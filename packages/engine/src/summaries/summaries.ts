@@ -1,5 +1,5 @@
 /**
- * The summary, the Guide's sections and a summary for each PR, from Claude.
+ * The brief, the summary, the Guide's sections and a summary for each PR, from Claude.
  *
  * The whole-stack request is built from the whole-stack diff alone: paths,
  * layers, Strata's Guide groups and hunk text. It never names PRs, titles,
@@ -34,6 +34,8 @@ import { type AskJson, STE_RULE } from "../llm.js";
 export interface Summaries {
   /** A short name for the change, from its diff alone, like Linear's stack names. Null without one. */
   name: string | null;
+  /** One or two sentences about the whole stack, from its diff alone: the shortest context level. */
+  brief: Claim[];
   /** About the whole stack, from its diff alone. */
   summary: Claim[];
   guide: Guide;
@@ -47,11 +49,14 @@ export interface Summaries {
 
 /** Bump when a prompt or schema changes, so cached answers aren't reused. */
 const PROMPT_VERSION = 4;
+/** The whole-stack request's own version: 5 added the brief. PR summaries keep theirs. */
+const WHOLE_PROMPT_VERSION = 5;
 /** Characters of hunk text per request. Hunks past it are listed by header only. */
 const HUNK_CHARS = 120_000;
 /** Lines shown per hunk, and characters per line. */
 const LINES_PER_HUNK = 150;
 const LINE_CHARS = 200;
+const BRIEF_CLAIMS = 2;
 const SUMMARY_CLAIMS = 6;
 const SECTION_CLAIMS = 2;
 const PART_CLAIMS = 3;
@@ -66,6 +71,7 @@ export async function writeSummaries(
 ): Promise<Summaries> {
   const notes: string[] = [];
   const groups = whole ? guideGroups(whole) : [];
+  let brief: Claim[] = [];
   let summary: Claim[] = [];
   let guide = ruleGuide(groups);
   let name: string | null = null;
@@ -80,7 +86,7 @@ export async function writeSummaries(
       const answer = (await ask(
         {
           task: "whole-summary",
-          version: PROMPT_VERSION,
+          version: WHOLE_PROMPT_VERSION,
           system: WHOLE_SYSTEM,
           prompt: [
             "Strata's groups of the change's files, in its default reading order:",
@@ -93,9 +99,10 @@ export async function writeSummaries(
           maxTokens: 16000,
         },
         signal,
-      )) as { name?: unknown; summary?: unknown; sections?: unknown } | null;
+      )) as { name?: unknown; brief?: unknown; summary?: unknown; sections?: unknown } | null;
       name = changeName(answer?.name);
       const cite = (hunk: Hunk): SourceRef => ({ kind: "hunk", hunkId: hunk.id });
+      brief = claims(answer?.brief, hunks, cite, BRIEF_CLAIMS);
       summary = claims(answer?.summary, hunks, cite, SUMMARY_CLAIMS);
       const plan = (Array.isArray(answer?.sections) ? answer.sections : []).flatMap(
         (item): GuidePlanSection[] => {
@@ -165,7 +172,7 @@ export async function writeSummaries(
     partNotes.push(`Strata cannot ask Claude to summarise ${prs}. Cause: ${failures[0]}`);
   }
 
-  return { name, summary, guide, parts: byPr, notes, partNotes };
+  return { name, brief, summary, guide, parts: byPr, notes, partNotes };
 }
 
 const NAME_CHARS = 80;
@@ -281,15 +288,18 @@ const WHOLE_SYSTEM = [
   "You help a reviewer read a code change: the net diff of one feature, from where it left the main branch to its end.",
   "Strata, the review tool, has sorted the change's files into groups by layer and directory, and labelled every group (g1, g2, ...) and hunk (h1, h2, ...).",
   "",
-  "Write three things.",
+  "Write four things.",
   "",
   "0. A name for the change: three to eight words that say what it does, in sentence case, with no full stop,",
   'such as "Cache forecasts per account" or "Add a sources pane to screen queries". The reviewer sees it as the title of the change.',
   "",
-  "1. A summary: three to six sentences on what the change does, most important first.",
+  "1. A brief: one or two sentences on what the change does as a whole, for a reviewer who already knows it.",
+  "Describe the change as one thing, not step by step.",
+  "",
+  "2. A summary: three to six sentences on what the change does, most important first.",
   "Say what the code does in plain words. Don't praise it, guess at intent the code doesn't show, or count lines.",
   "",
-  "2. The Guide: Strata's groups arranged into sections, in the order a reviewer should read them.",
+  "3. The Guide: Strata's groups arranged into sections, in the order a reviewer should read them.",
   "Put the core of the change first (its data model, contracts and main logic), and glue code, tests, config and mechanical changes last.",
   "Merge groups that are best read together, and give each section a short title saying what it is about,",
   'such as "Forecast storage" or "Connect the new route". A section may have one or two sentences on what it does.',
@@ -329,6 +339,7 @@ const WHOLE_SCHEMA = {
   type: "object",
   properties: {
     name: { type: "string" },
+    brief: CLAIMS_SCHEMA,
     summary: CLAIMS_SCHEMA,
     sections: {
       type: "array",
@@ -344,7 +355,7 @@ const WHOLE_SCHEMA = {
       },
     },
   },
-  required: ["name", "summary", "sections"],
+  required: ["name", "brief", "summary", "sections"],
   additionalProperties: false,
 };
 

@@ -6,12 +6,16 @@ import {
   PR_REVIEW_VERDICT,
   placeLabel,
   prReviewVerdict,
+  type ReviewComment,
   type ReviewFinding,
   type ReviewRound,
   type ReviewRunsResponse,
   reanchor,
+  reviewActions,
   reviewHunks,
   reviewMarkdown,
+  type SubmitReviewResponse,
+  stackApproval,
 } from "@strata/core/model";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useState } from "react";
@@ -25,7 +29,7 @@ import { ago } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import type { ApprovalsView } from "./Approve";
 import { plural } from "./model";
-import { refreshReview } from "./Review";
+import { refreshReview, useComments } from "./Review";
 
 const CHECKED =
   "Checked by reading the code. No tests were run. Tick a finding to add its comment to the PR's review. Nothing goes to GitHub until you send the review.";
@@ -114,25 +118,55 @@ function ReviewButton({
   );
 }
 
-/** The review of the whole Change: run it, then each PR's verdict. */
-export function RunReview({
+type Group = "fix-now" | "call" | "follow-up" | "skip";
+
+const GROUPS: Array<{ id: Group; name: string; hint: string }> = [
+  { id: "fix-now", name: "Fix now", hint: "Ticked for you" },
+  { id: "call", name: "Your call", hint: "A product question" },
+  { id: "follow-up", name: "Follow-up", hint: "Can wait" },
+  { id: "skip", name: "Skip", hint: "Not worth a comment" },
+];
+
+/** A product finding is the reviewer's call, whatever its verdict. */
+export function groupOf(finding: Pick<ReviewFinding, "nature" | "verdict">): Group {
+  return finding.nature === "product" ? "call" : finding.verdict;
+}
+
+/**
+ * The review of the whole stack on its main page: run it, then every finding
+ * in one list, grouped and coloured by what to do about it, then the send bar.
+ * Which PR a finding is on is a detail; the reviewer decides only whether its
+ * comment is posted, and then whether the review comments or approves.
+ */
+export function StackReview({
   changeId,
   report,
   approvals,
+  onCite,
   onScope,
 }: {
   changeId: string;
   report: ChangeReport;
   approvals?: ApprovalsView | undefined;
-  onScope: (pr: number) => void;
+  onCite: (hunkId: string) => void;
+  onScope: (pr: number | null) => void;
 }) {
   const { data, error } = useReviewRuns(changeId);
   const round = data?.latest ?? null;
   const moved = round ? movedPrs(round, report, approvals) : [];
-  // The tip is at the top, as in the PR list.
-  const path = [...(report.stack?.selectedPath ?? [])].reverse();
+  const path = report.stack?.selectedPath ?? [];
+  // Findings on a PR that is no longer on the path stay out.
+  const findings = round?.findings.filter((f) => path.includes(f.pr)) ?? [];
+  // Live findings first in each group; fixed and answered ones after them.
+  const byGroup = GROUPS.map((group) => ({
+    ...group,
+    items: findings
+      .filter((f) => groupOf(f) === group.id)
+      .sort((a, b) => Number(isLive(b)) - Number(isLive(a))),
+  })).filter((group) => group.items.length > 0);
+  const running = data?.run?.status === "running";
   return (
-    <section aria-labelledby="review-heading" className="grid gap-2">
+    <section aria-labelledby="review-heading" className="grid gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="review-heading" className="h2">
           Review
@@ -140,7 +174,7 @@ export function RunReview({
         </h2>
         {round && (
           <span className="text-[13px] text-muted">
-            {plural(round.findings.filter(isLive).length, "open finding")} · round {round.number}{" "}
+            {plural(findings.filter(isLive).length, "open finding")} · round {round.number}{" "}
             {ago(round.checkedAt ?? round.createdAt)}
           </span>
         )}
@@ -149,34 +183,57 @@ export function RunReview({
         {data && <ReviewButton changeId={changeId} data={data} moved={moved.length > 0} />}
       </div>
       {error && <p className="text-[13px] text-faint">{error.message}</p>}
+      {data && !round && !running && (
+        <p className="text-[13px] text-muted">
+          No review yet. A review reads the whole stack and lists what to comment on.
+        </p>
+      )}
       {moved.length > 0 && (
         <p className="text-[13px] text-muted">
           New commits since review on {moved.map((n) => `#${n}`).join(", ")}.
         </p>
       )}
-      {round && (
-        <ul className="list">
-          {path.map((n) => {
-            const pr = report.stack?.nodes.find((x) => x.pr.number === n)?.pr;
-            const skipped = round.skipped.find((s) => s.pr === n);
-            const open = round.findings.filter((f) => f.pr === n && isLive(f));
-            const fixNow = open.filter((f) => f.verdict === "fix-now").length;
-            return (
-              <li key={n}>
-                <button type="button" className="lrow w-full" onClick={() => onScope(n)}>
-                  <span className="font-mono text-faint">#{n}</span>
-                  <span className="min-w-0 flex-1 truncate">{pr?.title}</span>
-                  <span className="text-[13px] text-muted">
-                    {skipped
-                      ? `Not reviewed. ${skipped.reason}`
-                      : PR_REVIEW_VERDICT[prReviewVerdict(round.findings, n, pr?.checks ?? null)]}
-                  </span>
-                  {fixNow > 0 && <span className="pill fix-now">{fixNow} Fix now</span>}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+      {round?.skipped
+        .filter((s) => path.includes(s.pr))
+        .map((s) => (
+          <p key={s.pr} className="text-[13px] text-muted">
+            Not reviewed: <span className="font-mono">#{s.pr}</span>. {s.reason}
+          </p>
+        ))}
+      {round && findings.length === 0 && (
+        <p className="text-[13px] text-muted">No findings. Nothing to comment on.</p>
+      )}
+      {round &&
+        byGroup.map((group) => (
+          <section
+            key={group.id}
+            className="finding-group"
+            data-kind={group.id}
+            aria-label={group.name}
+          >
+            <h3 className="gh">
+              <span className="gname">{group.name}</span>
+              <span className="font-normal text-muted">{group.items.length}</span>
+              <span className="font-normal text-muted">· {group.hint}</span>
+            </h3>
+            <ol className="findings">
+              {group.items.map((finding) => (
+                <FindingCard
+                  key={finding.id}
+                  changeId={changeId}
+                  report={report}
+                  finding={finding}
+                  later={round.number > 1}
+                  readOnly={approvedByYou(approvals, finding.pr)}
+                  onCite={onCite}
+                  onPr={path.length > 1 ? onScope : undefined}
+                />
+              ))}
+            </ol>
+          </section>
+        ))}
+      {round && approvals && (
+        <SendBar changeId={changeId} report={report} round={round} approvals={approvals} />
       )}
       {round?.changed && (
         <div className="grid gap-1">
@@ -203,6 +260,172 @@ export function RunReview({
           </ul>
         </details>
       )}
+    </section>
+  );
+}
+
+/**
+ * Whether to suggest Comment or Approve: Comment while a ticked comment comes
+ * from a Fix now finding that is still open, else Approve. Strata's rule, not
+ * Claude's: it reads only the ticks.
+ */
+export function suggestVerdict(
+  findings: ReviewFinding[],
+  pending: Array<Pick<ReviewComment, "findingId">>,
+): "comment" | "approve" {
+  const ticked = new Set(pending.map((c) => c.findingId).filter(Boolean));
+  const blocking = findings.some((f) => ticked.has(f.id) && f.verdict === "fix-now" && isLive(f));
+  return blocking ? "comment" : "approve";
+}
+
+/**
+ * The stack's send bar: the comments waiting to go, the suggested verdict, and
+ * Comment and Approve for every PR on the path at once. Comment sends each PR
+ * with waiting comments its own review. Approve approves each PR you can
+ * approve, with its waiting comments, as Approve stack does.
+ */
+function SendBar({
+  changeId,
+  report,
+  round,
+  approvals,
+}: {
+  changeId: string;
+  report: ChangeReport;
+  round: ReviewRound;
+  approvals: ApprovalsView;
+}) {
+  const queryClient = useQueryClient();
+  const comments = useComments(changeId);
+  const path = report.stack?.selectedPath ?? [];
+  const pending = (comments.data ?? []).filter((c) => c.state === "pending" && path.includes(c.pr));
+  const prsWithComments = [...new Set(pending.map((c) => c.pr))];
+  const [sent, setSent] = useState<string | null>(null);
+  const comment = useMutation({
+    mutationFn: async () => {
+      let last: SubmitReviewResponse | null = null;
+      for (const n of prsWithComments) {
+        const pr = approvals.data?.prs.find((p) => p.number === n);
+        last = await api.submitReview(changeId, {
+          pr: n,
+          headOid: pr?.analysedHead ?? "",
+          event: "COMMENT",
+          body: "",
+          commentIds: pending.filter((c) => c.pr === n).map((c) => c.id),
+        });
+      }
+      return last;
+    },
+    onMutate: () => setSent(null),
+    onSuccess: (last) => {
+      if (last) approvals.update?.(last.approvals);
+      setSent(`Comments sent to ${prsWithComments.map((n) => `#${n}`).join(", ")} on GitHub`);
+    },
+    onSettled: () => refreshReview(queryClient, changeId),
+  });
+  if (!approvals.data) {
+    return approvals.error ? <p className="text-[13px] text-faint">{approvals.error}</p> : null;
+  }
+  const { approve, skip, blocked } = stackApproval(approvals.data.prs);
+  const toApprove = approvals.data.prs.filter((pr) => approve.includes(pr.number));
+  const suggested = suggestVerdict(round.findings, pending);
+  const approving = approvals.sending.length > 0;
+  const busy = approving || comment.isPending;
+  const commentBlock =
+    pending.length === 0
+      ? "Tick a finding to add its comment first."
+      : prsWithComments.some((n) => {
+            const state = approvals.data?.prs.find((p) => p.number === n)?.state;
+            return state ? !reviewActions(state).comment : false;
+          })
+        ? "A PR with comments has new commits. Run Strata again first."
+        : null;
+  const approveBlock =
+    blocked.length > 0
+      ? `${blocked.map((n) => `#${n}`).join(", ")} has new commits. Run Strata again first.`
+      : toApprove.length === 0
+        ? "No PR on this path needs your approval."
+        : null;
+  const failures = approvals.results.filter((r) => !r.ok);
+  const refused = approvals.sendError?.from === "stack" ? approvals.sendError.message : null;
+  const button = (kind: "comment" | "approve") => `btn${suggested === kind ? " primary" : ""}`;
+  return (
+    <section aria-label="Send the review" className="send-bar">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-medium">
+          {pending.length === 0
+            ? "No comments to post"
+            : `${plural(pending.length, "comment")} to post`}
+        </span>
+        {prsWithComments.length > 0 && (
+          <span className="text-[13px] text-muted">
+            on {prsWithComments.map((n) => `#${n}`).join(", ")}
+          </span>
+        )}
+        <span className="flex-1" />
+        <span className="text-[13px] text-muted">
+          Suggested:{" "}
+          <span className="font-medium text-text">
+            {suggested === "comment" ? "Comment" : "Approve"}
+          </span>
+          .{" "}
+          {suggested === "comment"
+            ? "A Fix now finding is still open."
+            : "Nothing you ticked blocks the stack."}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={button("comment")}
+          disabled={commentBlock !== null || busy}
+          aria-busy={comment.isPending || undefined}
+          title={
+            commentBlock ??
+            `Send the comments to ${prsWithComments.map((n) => `#${n}`).join(", ")} without approving`
+          }
+          onClick={() => comment.mutate()}
+        >
+          {comment.isPending ? <Spinner /> : <Icon name="comment" />}
+          Comment
+        </button>
+        <button
+          type="button"
+          className={button("approve")}
+          disabled={approveBlock !== null || busy}
+          aria-busy={approving || undefined}
+          title={
+            approveBlock ??
+            [
+              `Approve ${toApprove.map((pr) => `#${pr.number}`).join(", ")} on GitHub, each with its comments`,
+              ...skip.map((s) => `Skips #${s.number}: ${s.reason}`),
+            ].join("\n")
+          }
+          onClick={() => approvals.approve(toApprove, "stack")}
+        >
+          {approving ? <Spinner /> : <Icon name="check" />}
+          {pending.length > 0 ? "Approve with comments" : "Approve"}
+        </button>
+        {sent && !comment.isPending && <span className="text-[13px] text-muted">{sent}</span>}
+        {comment.error && (
+          <span role="alert" className="text-[13px] text-del">
+            {comment.error.message}
+          </span>
+        )}
+        {refused && (
+          <span role="alert" className="text-[13px] text-del">
+            {refused}
+          </span>
+        )}
+        {failures.map(
+          (r) =>
+            !r.ok && (
+              <span key={r.number} role="alert" className="text-[13px] text-del">
+                {r.error}
+              </span>
+            ),
+        )}
+      </div>
     </section>
   );
 }
@@ -309,16 +532,20 @@ function FindingCard({
   later,
   readOnly,
   onCite,
+  onPr,
 }: {
   changeId: string;
   report: ChangeReport;
   finding: ReviewFinding;
-  position: number;
+  /** Its number in a PR's list; none in the stack's grouped list. */
+  position?: number;
   /** A later round, where each finding's status says something. */
   later: boolean;
   /** You approved the PR, so its review is over. */
   readOnly: boolean;
   onCite: (hunkId: string) => void;
+  /** Opens the finding's PR; shown only where the PR is not already the scope. */
+  onPr?: ((pr: number) => void) | undefined;
 }) {
   const queryClient = useQueryClient();
   const evidence = useContext(EvidenceContext);
@@ -347,7 +574,12 @@ function FindingCard({
   const anchor = reanchor(report, finding.anchor);
   const hunk = anchor && reviewHunks(report).find((h) => h.id === anchor.hunkId);
   return (
-    <li className="finding" data-live={isLive(finding)} aria-label={finding.title}>
+    <li
+      className="finding"
+      data-live={isLive(finding)}
+      data-ticked={ticked && !posted}
+      aria-label={finding.title}
+    >
       <div className="flex items-start gap-2">
         <input
           type="checkbox"
@@ -366,12 +598,15 @@ function FindingCard({
         />
         <div className="grid min-w-0 flex-1 gap-1.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 className="font-medium">
-              {position}. {finding.title}
+            <h3 className="min-w-0 flex-1 font-medium">
+              {position !== undefined && `${position}. `}
+              {finding.title}
             </h3>
-            <span className={`pill ${finding.verdict}`}>{FINDING_VERDICT[finding.verdict]}</span>
-            {finding.nature === "product" && (
-              <span className="pill" title="A product decision, so it is yours to tick">
+            {position !== undefined && (
+              <span className={`pill ${finding.verdict}`}>{FINDING_VERDICT[finding.verdict]}</span>
+            )}
+            {position !== undefined && finding.nature === "product" && (
+              <span className="pill call" title="A product decision, so it is yours to tick">
                 Product
               </span>
             )}
@@ -389,6 +624,16 @@ function FindingCard({
               ) : (
                 <span className="text-[13px] text-muted">Posted</span>
               ))}
+            {onPr && (
+              <button
+                type="button"
+                className="font-mono text-[13px] text-faint hover:text-text"
+                title={`Open #${finding.pr}`}
+                onClick={() => onPr(finding.pr)}
+              >
+                #{finding.pr}
+              </button>
+            )}
           </div>
           {hunk ? (
             <button

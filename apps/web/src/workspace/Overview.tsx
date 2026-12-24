@@ -11,15 +11,13 @@ import type {
   StackSummary,
 } from "@strata/core/model";
 import { LAYERS } from "@strata/core/model";
-import { layerMatrix } from "@strata/core/stack";
-import { type ReactNode, useMemo } from "react";
+import type { ReactNode } from "react";
 import { ClaimList } from "../components/Claims";
 import { Counts, meaningful } from "../components/Diff";
 import { EvidenceList } from "../components/EvidenceList";
 import { GuideView } from "../components/Guide";
 import { Icon, LAYER_ICON } from "../components/Icon";
 import { Info } from "../components/Info";
-import { LayerMatrixView } from "../components/LayerMatrix";
 import { StateBadge } from "../components/PrStatus";
 import { Spinner } from "../components/Spinner";
 import { PrVerificationView, StackVerification } from "../components/Verification";
@@ -36,8 +34,9 @@ import {
 } from "../lib/format";
 import { commitUrl, shortOid } from "../lib/github";
 import { revisedBy } from "../lib/provenance";
+import { useStored } from "../lib/stored";
 import type { ApprovalsView } from "./Approve";
-import { FindingList, RunReview } from "./Findings";
+import { FindingList, StackReview } from "./Findings";
 import { changeLayers, filesIn, plural, type ScopedDiff } from "./model";
 import { ReviewBox } from "./Review";
 
@@ -58,7 +57,6 @@ export interface OverviewProps {
   onFile: (path: string, pr?: number | null) => void;
   onLayer: (layer: LayerId) => void;
   onScope: (pr: number | null) => void;
-  matrix: boolean;
   /** Opens a hunk in its layer, in the whole stack when it is there, else in its PR. */
   onCite: (id: string) => void;
 }
@@ -112,7 +110,10 @@ function RunAgain({ run }: { run: RunView }) {
   );
 }
 
-/** The whole stack: where it sits, its issues, and what's written about its diff. */
+/**
+ * The whole stack: where it sits, its issues, a summary at the context level
+ * the reviewer picks, the review's findings with the send bar, and Verification.
+ */
 export function StackOverview({
   stack,
   summary,
@@ -133,7 +134,6 @@ export function StackOverview({
   const path = stack.selectedPath;
   const pathPrs = summary.prs.filter((pr) => path.includes(pr.number));
   const issues = stack.issues.filter((issue) => issue.prs.some((n) => path.includes(n)));
-  const matrix = useMemo(() => layerMatrix(report), [report]);
   const titles = new Map(stack.nodes.map((node) => [node.pr.number, node.pr.title]));
   return (
     <>
@@ -154,28 +154,97 @@ export function StackOverview({
         </p>
       )}
       <Issues repo={stack.repo} issues={issues} />
+      {report.change.revisions && <ContextSummary {...props} />}
       {changeId && (
-        <RunReview
+        <StackReview
           changeId={changeId}
           report={report}
           approvals={approvals}
+          onCite={props.onCite}
           onScope={props.onScope}
         />
       )}
-      {report.change.revisions && (
-        <>
-          {props.matrix && (
-            <LayerMatrixView
-              matrix={matrix}
-              titles={titles}
-              onOpen={(pr, file) => props.onFile(file, pr)}
-            />
-          )}
-          <WholeSummary {...props} of="stack" />
-        </>
-      )}
       <StackVerification report={report} titles={titles} onScope={props.onScope} />
     </>
+  );
+}
+
+export type ContextLevel = "little" | "some" | "lots";
+
+const LEVELS: Array<{ id: ContextLevel; label: string; hint: string }> = [
+  { id: "little", label: "Little", hint: "One or two sentences, for a stack you know" },
+  { id: "some", label: "Some", hint: "Why, and what changed" },
+  {
+    id: "lots",
+    label: "Lots",
+    hint: "Also how the parts fit together, for a stack that is new to you",
+  },
+];
+
+/**
+ * The whole stack as one thing, at three context levels: Little is the brief,
+ * Some adds the why and the numbered list, Lots adds how the parts fit
+ * together. All three come from the one summary request. The level is kept
+ * per Change in this browser.
+ */
+function ContextSummary({ report, diff, selected, onClaim }: OverviewProps) {
+  const [levels, setLevels] = useStored<Record<string, ContextLevel>>("strata-context", {});
+  const level = levels[report.change.id] ?? "some";
+  const why = report.why ?? [];
+  // Reports from before the brief start with the summary's first sentence.
+  const brief = report.brief?.length ? report.brief : report.summary.slice(0, 1);
+  const parts =
+    report.guide.by === "llm" ? report.guide.sections.filter((s) => s.about.length > 0) : [];
+  if (brief.length === 0 && why.length === 0) return null;
+  const claimProps = { hunks: diff.byId, selected, onSelect: onClaim };
+  return (
+    <section aria-labelledby="summary-heading" className="grid gap-2">
+      <div className="flex items-center gap-3">
+        <h2 id="summary-heading" className="h2 flex-1">
+          Summary
+          <Info text="About the whole stack as one change. Each sentence names what it rests on. Pick how much context you want: less for a stack you know, more for one that is new to you." />
+        </h2>
+        {/* biome-ignore lint/a11y/useSemanticElements: a segmented control of toggle buttons, as a toolbar group. */}
+        <div role="group" aria-label="Context" className="seg">
+          {LEVELS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={level === item.id}
+              title={item.hint}
+              disabled={item.id === "lots" && parts.length === 0}
+              onClick={() => setLevels({ ...levels, [report.change.id]: item.id })}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {level === "little" ? (
+        <ClaimList claims={brief} {...claimProps} />
+      ) : (
+        <>
+          <WhyText claims={why} sources={report.sources} {...claimProps} />
+          <ClaimList
+            claims={report.summary}
+            numbered
+            source={{ kind: "summary" }}
+            {...claimProps}
+          />
+        </>
+      )}
+      {level === "lots" && parts.length > 0 && (
+        <div className="grid gap-3 pt-2">
+          <h3 className="text-[13px] font-medium">How the parts fit together</h3>
+          {parts.map((part) => (
+            <div key={part.id} className="grid gap-1">
+              <h4 className="font-medium">{part.title}</h4>
+              <ClaimList claims={part.about} {...claimProps} />
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

@@ -42,6 +42,10 @@ describe("writeSummaries", () => {
   it("asks about the whole stack from its diff alone, citing hunks and groups by label", async () => {
     const { ask, questions } = fakeAsk(() => ({
       name: "  Give accounts a forecast flag. ",
+      brief: [
+        { text: "Adds a forecast flag to accounts.", hunks: ["h1", "h2"] },
+        { text: "Cites nothing, so it goes.", hunks: [] },
+      ],
       summary: [{ text: " Accounts get a forecast flag. ", hunks: ["h1"] }],
       sections: [
         {
@@ -78,7 +82,12 @@ describe("writeSummaries", () => {
       ].join("\n\n"),
     );
     expect(question?.system).toContain("core of the change first");
-    expect(question?.schema).toMatchObject({ required: ["name", "summary", "sections"] });
+    expect(question?.schema).toMatchObject({ required: ["name", "brief", "summary", "sections"] });
+    expect(question?.version).toBe(5);
+    // The shortest context level: whole-stack, with its evidence, and only cited sentences.
+    expect(result.brief.map((c) => [c.text, c.evidence.length])).toEqual([
+      ["Adds a forecast flag to accounts.", 2],
+    ]);
 
     const [model, service] = whole.hunks;
     expect(result.summary).toEqual([
@@ -257,6 +266,7 @@ describe("writeSummaries", () => {
     expect(questions).toEqual([]);
     expect(result).toEqual({
       name: null,
+      brief: [],
       summary: [],
       guide: { by: "rule", sections: [] },
       parts: new Map(),

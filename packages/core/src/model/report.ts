@@ -107,6 +107,12 @@ export interface ChangeReport {
    * from before Strata wrote it.
    */
   why?: Claim[];
+  /**
+   * One or two sentences about the whole stack, from its diff alone: the
+   * shortest of the summary's context levels. Absent in reports from before
+   * Strata wrote it, and when Claude was not asked.
+   */
+  brief?: Claim[];
   /** Three to six sentences about the whole stack, from its diff alone. */
   summary: Claim[];
   guide: Guide;
