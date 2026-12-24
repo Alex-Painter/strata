@@ -62,13 +62,19 @@ export function git(
   args: string[],
   env: NodeJS.ProcessEnv = gitEnv(),
   input?: string,
+  /** Stops git after this long; the call then rejects. No limit by default. */
+  timeoutMs?: number,
 ): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     const child = execFile(
       "git",
       args,
-      { cwd, env, maxBuffer: 256 * 1024 * 1024, encoding: "utf8" },
+      { cwd, env, maxBuffer: 256 * 1024 * 1024, encoding: "utf8", timeout: timeoutMs ?? 0 },
       (error, stdout, stderr) => {
+        if (error?.killed && timeoutMs) {
+          reject(new Error(`git ${shown(args)[0]} took longer than ${timeoutMs / 1000} s`));
+          return;
+        }
         if (error && typeof error.code !== "number") {
           reject(error);
           return;
@@ -89,8 +95,9 @@ export async function gitOk(
   args: string[],
   env?: NodeJS.ProcessEnv,
   input?: string,
+  timeoutMs?: number,
 ): Promise<string> {
-  const result = await git(cwd, args, env, input);
+  const result = await git(cwd, args, env, input, timeoutMs);
   if (result.code !== 0) throw new GitError(args, result);
   return result.stdout;
 }

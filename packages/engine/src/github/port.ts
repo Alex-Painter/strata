@@ -22,6 +22,10 @@ export interface GitHubPortOptions {
   token: string;
   endpoint?: string;
   fetch?: typeof globalThis.fetch;
+  /** Waits before each retry of a 502, 503 or 504. Defaults to 1 s then 3 s. */
+  retryDelaysMs?: number[];
+  /** Gives up on one request after this long. Defaults to 60 s. */
+  timeoutMs?: number;
 }
 
 interface GraphqlResponse<T> {
@@ -29,31 +33,52 @@ interface GraphqlResponse<T> {
   errors?: { type?: string; message: string }[];
 }
 
+/** GitHub's gateway gave up on the request; the same request often works a moment later. */
+const RETRY_STATUSES = new Set([502, 503, 504]);
+
 export function createGitHubPort(options: GitHubPortOptions): GitHubPort {
   const endpoint = options.endpoint ?? "https://api.github.com/graphql";
   const send = options.fetch ?? globalThis.fetch;
+  const delays = options.retryDelaysMs ?? [1000, 3000];
+  const timeoutMs = options.timeoutMs ?? 60_000;
   return {
     async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
-      const response = await send(endpoint, {
-        method: "POST",
-        headers: {
-          authorization: `bearer ${options.token}`,
-          "content-type": "application/json",
-          "user-agent": "strata",
-        },
-        body: JSON.stringify({ query, variables }),
-      });
+      const body = JSON.stringify({ query, variables });
+      let response: Response;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          response = await send(endpoint, {
+            method: "POST",
+            headers: {
+              authorization: `bearer ${options.token}`,
+              "content-type": "application/json",
+              "user-agent": "strata",
+            },
+            body,
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+        } catch (error) {
+          if (error instanceof Error && error.name === "TimeoutError") {
+            throw new GitHubError(`GitHub did not answer within ${timeoutMs / 1000} s.`);
+          }
+          throw error;
+        }
+        const delay = delays[attempt];
+        if (!RETRY_STATUSES.has(response.status) || delay === undefined) break;
+        await response.body?.cancel().catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
       if (!response.ok) {
         throw new GitHubError(await failureMessage(response), response.status);
       }
-      const body = (await response.json()) as GraphqlResponse<T>;
-      if (body.errors?.length) {
+      const data = (await response.json()) as GraphqlResponse<T>;
+      if (data.errors?.length) {
         throw new GitHubError(
-          `GitHub GraphQL: ${body.errors.map((error) => error.message).join("; ")}`,
+          `GitHub GraphQL: ${data.errors.map((error) => error.message).join("; ")}`,
         );
       }
-      if (!body.data) throw new GitHubError("GitHub GraphQL did not return data.");
-      return body.data;
+      if (!data.data) throw new GitHubError("GitHub GraphQL did not return data.");
+      return data.data;
     },
   };
 }
@@ -67,6 +92,8 @@ async function failureMessage(response: Response): Promise<string> {
     return `GitHub's rate limit stops requests until ${at}.`;
   }
   const text = await response.text().catch(() => "");
+  // A gateway error is an nginx HTML page: its status says all there is.
+  if (/^\s*</.test(text)) return `GitHub returned ${response.status} ${response.statusText}`.trim();
   let message = text;
   try {
     message = (JSON.parse(text) as { message?: string }).message ?? text;

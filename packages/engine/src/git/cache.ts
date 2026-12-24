@@ -29,6 +29,8 @@ export interface FetchRefs {
 }
 
 const TOKEN_VAR = "STRATA_GIT_TOKEN";
+/** Longest a fetch may take before it is stopped. */
+const FETCH_TIMEOUT_MS = 5 * 60_000;
 
 /**
  * Config for every git call that talks to the remote: clear the helper list,
@@ -86,6 +88,9 @@ export class RepoCache {
         ...refspecs,
       ],
       remoteEnv(this.options.token),
+      undefined,
+      // A stalled fetch would hold the repo's lock, and everything waiting on it, forever.
+      FETCH_TIMEOUT_MS,
     );
   }
 

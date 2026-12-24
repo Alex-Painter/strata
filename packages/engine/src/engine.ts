@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import type { ChangeInput, ChangeReport, PrIndex, RepoRef } from "@strata/core";
-import type { CreateEngine, EngineConfig } from "./api.js";
+import type { ChangeInput, ChangeReport, PrIndex, RepoRef, Stack } from "@strata/core";
+import type { CreateEngine, EngineConfig, ResolvedChange } from "./api.js";
 import { type ChatTools, runChat } from "./chat/chat.js";
 import { type ReadFile, resolveAnchors } from "./chat/context.js";
 import { runChatOnPlan } from "./chat/plan-chat.js";
@@ -11,7 +11,7 @@ import { findAssigned } from "./github/assigned.js";
 import { findAuthored } from "./github/authored.js";
 import { mergePrs } from "./github/merge.js";
 import { createGitHubPort, GitHubError, type GitHubPort } from "./github/port.js";
-import { loadPrIndex, splitRepo } from "./github/pr-index.js";
+import { loadPrIndex, readCachedPrIndex, splitRepo } from "./github/pr-index.js";
 import { readPrStatus } from "./github/pr-status.js";
 import { readPrTexts } from "./github/pr-text.js";
 import { readPrThreads } from "./github/pr-threads.js";
@@ -85,6 +85,13 @@ export const createEngine: CreateEngine = (config) => {
     },
     async resolveChange(input, options = {}) {
       const gh = githubInput(input);
+      if (options.cached && gh.kind !== "range") {
+        const quick = await resolveFromCache(config, gh).catch((error: unknown) => {
+          config.log?.(`Resolving ${repoName(gh)} from the cache failed: ${String(error)}`);
+          return null;
+        });
+        if (quick) return quick;
+      }
       return serialize(lockKey(config, repoName(gh)), async () =>
         gh.kind === "range"
           ? resolveRangeChange(gh, await openCache(config, repoName(gh), options.onProgress))
@@ -101,7 +108,12 @@ export const createEngine: CreateEngine = (config) => {
       const llm =
         runLlm &&
         tagUsage(runLlm, { repo, ...(options.changeId ? { changeId: options.changeId } : {}) });
-      return serialize(lockKey(config, repo), async () => {
+      // Only finding the stack (the index read and the git fetch) holds the
+      // repo's lock. The diffs and Claude's steps run after it, so opening a
+      // PR or the assignment search does not wait for another Change's
+      // summaries. The diffs only read the cache and add objects to it, which
+      // git allows while a fetch runs.
+      {
         const settings = await loadRepoSettings(config.dataDir, repo);
         const allowed = Boolean(settings.sendCodeToAnthropic && llm);
         const deferred = allowed && options.deferSummaries === true;
@@ -117,20 +129,21 @@ export const createEngine: CreateEngine = (config) => {
         };
         if (gh.kind === "range") {
           options.onProgress?.("Finding the range");
-          const resolved = await resolveRangeChange(
-            gh,
-            await openCache(config, repo, options.onProgress),
+          const resolved = await serialize(lockKey(config, repo), async () =>
+            resolveRangeChange(gh, await openCache(config, repo, options.onProgress)),
           );
           options.signal?.throwIfAborted();
           options.onProgress?.("Building the diff");
           return rangeReport(resolved, options, meta);
         }
         options.onProgress?.("Finding the stack");
-        const resolved = await resolveStackInput(config, gh, options.onProgress);
+        const resolved = await serialize(lockKey(config, repo), () =>
+          resolveStackInput(config, gh, options.onProgress),
+        );
         options.signal?.throwIfAborted();
         options.onProgress?.("Building the diffs");
         return stackReport(resolved, options, { ...meta, github: githubPort(config) });
-      });
+      }
     },
     async readFile(repo, revision, path) {
       if (repo.kind !== "github")
@@ -404,6 +417,61 @@ async function resolveStackInput(
   const repo = repoName(input);
   const index = await loadIndex(config, repo, onProgress);
   return resolveStackChange(input, index, await openCache(config, repo, onProgress));
+}
+
+/** How old a cached PR index may be for opening a PR from it. */
+const CACHED_INDEX_MAX_AGE_MS = 15 * 60_000;
+
+/**
+ * Finds the stack from the cached PR index and the PR heads already in the
+ * git cache, with no call to GitHub and without the repo's lock. Null when
+ * the cache cannot answer: no recent index, the PR is not in it, or a head
+ * is missing from git. The run that follows reads everything fresh.
+ */
+async function resolveFromCache(
+  config: EngineConfig,
+  input: StackInput & GitHubInput,
+): Promise<(ResolvedChange & { stack: Stack }) | null> {
+  const repo = repoName(input);
+  const index = await readCachedPrIndex(repo, {
+    dataDir: config.dataDir,
+    maxAgeMs: CACHED_INDEX_MAX_AGE_MS,
+    ...(config.now ? { now: config.now } : {}),
+  });
+  if (!index) return null;
+  const seeds =
+    input.kind === "stack-of" ? ("pr" in input.seed ? [input.seed.pr] : []) : input.numbers;
+  if (seeds.length === 0 || seeds.some((n) => !index.prs.some((pr) => pr.number === n)))
+    return null;
+  const gitDir = join(config.dataDir, "repos", `${repo}.git`);
+  if (!(await hasCommits(gitDir, []))) return null;
+  // Stands in for the fetch: the stack can only be found if git has every head it names.
+  const cache = {
+    gitDir,
+    async fetch({ pulls }: { pulls: number[] }) {
+      const heads = pulls.flatMap((n) => index.prs.find((pr) => pr.number === n)?.headOid ?? []);
+      if (!(await hasCommits(gitDir, heads))) throw new NotCachedError();
+    },
+  };
+  try {
+    return await resolveStackChange(input, index, cache);
+  } catch (error) {
+    if (error instanceof NotCachedError) return null;
+    throw error;
+  }
+}
+
+class NotCachedError extends Error {}
+
+/** True when the bare repo exists and has every one of the commits. */
+async function hasCommits(gitDir: string, oids: string[]): Promise<boolean> {
+  const result = await git(
+    gitDir,
+    ["cat-file", "--batch-check"],
+    undefined,
+    oids.map((oid) => `${oid}^{commit}\n`).join(""),
+  ).catch(() => null);
+  return result?.code === 0 && !result.stdout.includes(" missing");
 }
 
 function githubInput(input: ChangeInput): GitHubInput {

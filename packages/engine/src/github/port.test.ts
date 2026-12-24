@@ -55,4 +55,33 @@ describe("createGitHubPort", () => {
     });
     await expect(limited.graphql("q", {})).rejects.toThrow(/rate limit stops requests until 2026/);
   });
+
+  it("asks again after a gateway error, and names only the status when it keeps failing", async () => {
+    const gateway = () =>
+      new Response("<html><head><title>502 Bad Gateway</title></head></html>", {
+        status: 502,
+        statusText: "Bad Gateway",
+      });
+    let calls = 0;
+    const flaky = createGitHubPort({
+      token: "t",
+      retryDelaysMs: [0, 0],
+      fetch: async () => (++calls < 3 ? gateway() : json({ data: { ok: 1 } })),
+    });
+    await expect(flaky.graphql("q", {})).resolves.toEqual({ ok: 1 });
+    expect(calls).toBe(3);
+
+    calls = 0;
+    const down = createGitHubPort({
+      token: "t",
+      retryDelaysMs: [0, 0],
+      fetch: async () => {
+        calls++;
+        return gateway();
+      },
+    });
+    const error = await down.graphql("q", {}).catch((e: unknown) => e);
+    expect(calls).toBe(3);
+    expect(String(error)).toMatch(/GitHub returned 502 Bad Gateway$/);
+  });
 });

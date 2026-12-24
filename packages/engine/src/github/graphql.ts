@@ -34,9 +34,16 @@ export const LATEST_REVIEWS = "latestOpinionatedReviews(first: 20) { nodes { sta
  * and each reviewer's latest review with who they are (a person or a bot)
  * and their avatar, for the PR boxes on the list pages.
  */
-export const PR_DETAIL_FIELDS = `additions deletions
+export const PR_SIZE_FIELDS = `additions deletions
         files(first: 100) { nodes { path additions deletions } }
-        reviewers: latestReviews(first: 20) { nodes { state author { __typename login avatarUrl(size: 48) } } }
+        reviewers: latestReviews(first: 20) { nodes { state author { __typename login avatarUrl(size: 48) } } }`;
+
+/**
+ * PR_SIZE_FIELDS plus comment and review-thread counts, for queries about a
+ * few PRs (status, your PRs). The PR index leaves the counts out: up to 100
+ * threads for each of 50 PRs a page made GitHub fail the page with a 502.
+ */
+export const PR_DETAIL_FIELDS = `${PR_SIZE_FIELDS}
         comments { totalCount }
         reviewThreads(first: 100) { totalCount nodes { isResolved comments { totalCount } } }`;
 
@@ -135,7 +142,7 @@ query StrataPrPage($owner: String!, $name: String!, $cursor: String) {
         mergeCommit { oid }
         reviewDecision
         ${LATEST_REVIEWS}
-        ${PR_DETAIL_FIELDS}
+        ${PR_SIZE_FIELDS}
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
         timelineItems(first: 50, ${TIMELINE_ITEMS}) {${TIMELINE_FIELDS}
         }

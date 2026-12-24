@@ -47,6 +47,32 @@ describe("engine.resolveChange for stacks", () => {
     ]);
   });
 
+  it("opens from the cache, with no call to GitHub, once the index and heads are there", async () => {
+    await engine().resolveChange(parseChangeInput("acme/app#2"));
+    let calls = 0;
+    const counted = {
+      graphql: <T>(query: string, variables: Record<string, unknown>) => {
+        calls++;
+        return demo.github.graphql<T>(query, variables);
+      },
+    };
+    const resolved = await engine({
+      githubPort: counted,
+      gitRemote: () => "/nowhere",
+    }).resolveChange(parseChangeInput("acme/app#2"), { cached: true });
+    expect(calls).toBe(0);
+    expect(resolved.stack?.selectedPath).toEqual([1, 2, 3]);
+    expect(resolved.revisions).toEqual({ base: demo.m0, head: demo.heads[3] });
+
+    // An old index is read again, as without `cached`.
+    const later = engine({
+      githubPort: counted,
+      now: () => new Date(Date.UTC(2026, 9, 2, 1)),
+    });
+    await later.resolveChange(parseChangeInput("acme/app#2"), { cached: true });
+    expect(calls).toBeGreaterThan(0);
+  });
+
   it("follows a branch, and picks a fork's path by its tip", async () => {
     const byBranch = await engine().resolveChange(parseChangeInput("acme/app:b5"));
     expect(byBranch.stack?.paths).toEqual([

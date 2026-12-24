@@ -126,6 +126,16 @@ export interface ProgressOptions {
   signal?: AbortSignal;
 }
 
+export interface ResolveOptions extends ProgressOptions {
+  /**
+   * Answer from what the data folder already has when it can: the cached PR
+   * index (if read in the last 15 minutes) and PR heads already in the git
+   * cache. Then nothing waits for GitHub or for the repo's lock. Falls back
+   * to a full resolve when the cache cannot answer.
+   */
+  cached?: boolean;
+}
+
 export interface DiscoverStacksOptions extends ProgressOptions {
   /**
    * Only stacks with an open PR. Most of a busy repo's stacks are fully
@@ -236,7 +246,7 @@ export interface Engine {
    * and line comments. Only call it when a person pressed a review button.
    */
   submitReview(read: LivePrRead, review: ReviewSubmission): Promise<{ url: string }>;
-  resolveChange(input: ChangeInput, options?: ProgressOptions): Promise<ResolvedChange>;
+  resolveChange(input: ChangeInput, options?: ResolveOptions): Promise<ResolvedChange>;
   analyzeChange(input: ChangeInput, options?: AnalyzeOptions): Promise<ChangeReport>;
   /** Null when the file does not exist at that revision. */
   readFile(repo: RepoRef, revision: string, path: string): Promise<string | null>;

@@ -82,7 +82,9 @@ export async function loadPrIndex(repo: string, options: PrIndexOptions): Promis
   if (!defaultBranch) throw new GitHubError(`${repo} has no default branch.`);
 
   const byNumber = new Map<number, StackPr>();
-  for (const pr of cached?.prs ?? []) byNumber.set(pr.number, pr);
+  // The index no longer reads comment counts (too heavy for 50 PRs a page);
+  // drop any an older read saved, so a stale count is never shown.
+  for (const { comments: _stale, ...pr } of cached?.prs ?? []) byNumber.set(pr.number, pr);
   for (const pr of fetched) byNumber.set(pr.number, pr);
   const prs = [...byNumber.values()]
     .filter((pr) => Date.parse(pr.updatedAt) >= windowStart)
@@ -128,6 +130,23 @@ async function allEvents(
     ({ hasNextPage, endCursor } = timeline.pageInfo);
   }
   return events;
+}
+
+/**
+ * The cached index as the last read left it, with no call to GitHub, or null
+ * when there is none or it is older than `maxAgeMs`.
+ */
+export async function readCachedPrIndex(
+  repo: string,
+  options: { dataDir: string; maxAgeMs: number; now?: () => Date },
+): Promise<PrIndex | null> {
+  const [owner, name] = splitRepo(repo);
+  const cached = await readCache(cachePath(options.dataDir, owner, name), repo);
+  if (!cached) return null;
+  const now = (options.now ?? (() => new Date()))().getTime();
+  if (now - Date.parse(cached.fetchedAt) > options.maxAgeMs) return null;
+  const prs = cached.prs.map(({ comments: _stale, ...pr }) => pr);
+  return { repo, defaultBranch: cached.defaultBranch, prs };
 }
 
 function cachePath(dataDir: string, owner: string, name: string): string {

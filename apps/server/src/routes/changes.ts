@@ -133,7 +133,7 @@ export function changeRoutes(deps: AppDeps) {
     const user = c.get("user");
     const found = await jobs.run(
       `resolve\0${user.id}\0${JSON.stringify(input)}`,
-      (onProgress) => deps.engineFor(user.id).resolveChange(input, { onProgress }),
+      (onProgress) => deps.engineFor(user.id).resolveChange(input, { onProgress, cached: true }),
       c.req.raw.signal,
     );
     if (!found.done) return pending(c, found.progress);

@@ -44,7 +44,7 @@ export function pullsFor(index: PrIndex, seed: StackSeed): number[] {
 export async function resolveStackChange(
   input: StackInput,
   index: PrIndex,
-  cache: RepoCache,
+  cache: Pick<RepoCache, "gitDir" | "fetch">,
 ): Promise<ResolvedChange & { stack: Stack }> {
   const seed: StackSeed =
     input.kind === "stack-of"

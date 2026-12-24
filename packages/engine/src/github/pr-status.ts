@@ -22,7 +22,7 @@ import type { GitHubPort } from "./port.js";
 import { splitRepo } from "./pr-index.js";
 
 /** PRs per request. GitHub allows far more aliases; this keeps each answer small. */
-export const STATUS_BATCH = 100;
+export const STATUS_BATCH = 25;
 
 /** The fields of a PR that do not come from inference, as the Changes list keeps them. */
 export type PrStatus = Pick<
