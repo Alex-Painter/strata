@@ -124,6 +124,15 @@ const PATHS = {
     </>
   ),
   expand: <path d="M9.5 2.75h3.75V6.5M13.25 2.75L9 7M6.5 13.25H2.75V9.5M2.75 13.25L7 9" />,
+  /** A person with a clock: waits for a person. */
+  "person-wait": (
+    <>
+      <circle cx="6" cy="4.75" r="2.25" />
+      <path d="M1.75 13.25c0-2.6 1.9-4.25 4.25-4.25 .9 0 1.7.2 2.4.65" />
+      <circle cx="11.75" cy="11.5" r="2.75" />
+      <path d="M11.75 10.25v1.25l.9.65" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;

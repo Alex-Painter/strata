@@ -2,7 +2,7 @@ import type { PathPr, PrReviewer } from "@strata/core/model";
 import { personApproved } from "@strata/core/model";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { Icon } from "../components/Icon";
+import { Icon, type IconName } from "../components/Icon";
 import { ago } from "../lib/format";
 import { prUrl } from "../lib/github";
 import type { ReviewStatusKind } from "../lib/status";
@@ -84,7 +84,8 @@ const PR_KIND: Record<PrKind, { label: string; color: string }> = {
   waiting: { label: "Needs review", color: "var(--fg-3)" },
 };
 
-type Review = { mark: string; word: string; label: string; color: string } | null;
+/** The review as an icon; its label is the hover and what screen readers say. */
+type Review = { icon: IconName; label: string; color: string } | null;
 
 /**
  * What the reviews say, for the box. An approval counts only from a person:
@@ -99,18 +100,13 @@ function reviewOf(pr: PathPr): Review {
     pr.latestReview === "changes-requested" ||
     pr.reviewers?.some((r) => r.state === "changes-requested")
   ) {
-    return { mark: "✕", word: "Changes", label: "Changes requested", color: "var(--del)" };
+    return { icon: "x", label: "Changes requested", color: "var(--del)" };
   }
   if (personApproved(pr)) {
-    return { mark: "✓", word: "Approved", label: "Approved", color: "var(--add)" };
+    return { icon: "check", label: "Approved by a person", color: "var(--add)" };
   }
   if (!pr.reviewers || pr.draft) return null;
-  return {
-    mark: "◌",
-    word: "Needs a person",
-    label: "Waits for a person's review",
-    color: "var(--chg)",
-  };
+  return { icon: "person-wait", label: "Waits for a person's review", color: "var(--chg)" };
 }
 
 type Checks = { label: string; color: string } | null;
@@ -331,23 +327,32 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
           <Icon name="external" />
         </a>
       </div>
-      <div className="flex items-center gap-2 whitespace-nowrap pr-1.5 text-[11px] text-muted [&>*]:shrink-0">
+      {/* One line that never runs past the box; the right-hand facts never shrink. */}
+      <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap pr-1.5 text-[11px] text-muted">
         {review && (
-          <span style={{ color: review.color }} title={review.label}>
-            {review.mark} {review.word}
+          <span
+            role="img"
+            aria-label={review.label}
+            title={review.label}
+            className="flex shrink-0 items-center"
+            style={{ color: review.color }}
+          >
+            <Icon name={review.icon} />
           </span>
         )}
         <Reviewers reviewers={pr.reviewers ?? []} />
         {checks && (
-          <span className="flex items-center gap-1">
+          <span className="flex shrink-0 items-center gap-1" title={checks.label}>
             <Dot color={checks.color} size={6} />
             CI
           </span>
         )}
         <span className="flex-1" />
-        <Size pr={pr} />
-        {mine && <span className="font-medium text-accent">{mineWords(row).short}</span>}
-        {done && <span>{kind.label}</span>}
+        <span className="flex shrink-0 items-center gap-2">
+          <Size pr={pr} />
+          {mine && <span className="font-medium text-accent">{mineWords(row).short}</span>}
+          {done && <span>{kind.label}</span>}
+        </span>
       </div>
     </div>
   );
@@ -361,10 +366,17 @@ function Size({ pr }: { pr: PathPr }) {
       className="font-mono tabular-nums"
       title={`${pr.additions} lines added, ${pr.deletions} removed, not counting tests`}
     >
-      <span className="text-add">+{pr.additions}</span>{" "}
-      <span className="text-del">−{pr.deletions}</span>
+      <span className="text-add">+{lines(pr.additions)}</span>{" "}
+      <span className="text-del">−{lines(pr.deletions)}</span>
     </span>
   );
+}
+
+/** A line count that fits the box: 1234 is "1.2k", 12345 is "12k". */
+export function lines(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 10_000) return `${(Math.floor(n / 100) / 10).toString()}k`;
+  return `${Math.floor(n / 1000)}k`;
 }
 
 const REVIEW_RING: Record<PrReviewer["state"], string> = {
@@ -385,12 +397,12 @@ const REVIEW_WORD: Record<PrReviewer["state"], string> = {
  * Each reviewer's avatar, stacked and a little offset. A bot's is square,
  * as on GitHub, and a ring gives what they said.
  */
-function Reviewers({ reviewers, max = 4 }: { reviewers: PrReviewer[]; max?: number }) {
+function Reviewers({ reviewers, max = 3 }: { reviewers: PrReviewer[]; max?: number }) {
   if (reviewers.length === 0) return null;
   const shown = reviewers.slice(0, max);
   return (
     <span
-      className="ml-0.5 flex items-center"
+      className="ml-0.5 flex shrink-0 items-center"
       title={reviewers
         .map((r) => `${r.login}${r.bot ? " (bot)" : ""} ${REVIEW_WORD[r.state]}`)
         .join("\n")}

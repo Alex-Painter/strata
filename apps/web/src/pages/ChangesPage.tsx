@@ -252,7 +252,7 @@ function Approved({ changes }: { changes: ChangeSummary[] }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="grid gap-3" aria-labelledby="approved-h">
-      <h2 id="approved-h" className="h2">
+      <h2 id="approved-h" className="h2 flex items-center gap-1">
         <button
           type="button"
           className="flex items-center gap-1.5"

@@ -333,7 +333,7 @@ it("shows each stack as a row of PR boxes, the trunk PR on the left, by default"
   expect(boxes.map((t) => t?.split(" ")[0])).toEqual(["#50", "#51"]);
   // Each box says what GitHub says about that PR.
   // A person's approval counts; a bot's alone does not.
-  expect(boxes[0]).toContain("Approved");
+  expect(boxes[0]).toContain("Approved by a person");
   expect(boxes[1]).toContain("Waits for a person's review");
   expect(boxes[0]).toContain("yours");
   // A box shows its lines, its reviewers (a bot's avatar is square) and a GitHub link.
@@ -351,8 +351,12 @@ it("shows each stack as a row of PR boxes, the trunk PR on the left, by default"
   // A PR read before Strata kept its lines shows none.
   const second = stack.querySelectorAll("[title*=' · ']")[1] as HTMLElement;
   expect(second.textContent).not.toMatch(/\+\d/);
-  expect(first.textContent).toContain("✓ Approved");
-  expect(second.textContent).toContain("◌ Needs a person");
+  expect(first.querySelector('[role="img"][aria-label="Approved by a person"] svg')).not.toBeNull();
+  // Waiting for a person is an icon, named for screen readers and on hover.
+  expect(
+    second.querySelector('[role="img"][aria-label="Waits for a person\'s review"] svg'),
+  ).not.toBeNull();
+  expect(second.textContent).not.toContain("Needs a person");
   expect(stack.textContent).not.toContain("Review");
   // The lone #60 is a row with one box.
   const lone = [...container.querySelectorAll("article")].find((a) =>
