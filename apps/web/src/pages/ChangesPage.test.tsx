@@ -89,7 +89,18 @@ const stacks = {
     stack(20, [pr(20), pr(21)]),
     stack(30, [pr(30, { author: "kim" }), pr(31)]),
     // Yours: listed under "Your PRs and stacks", not with the others.
-    stack(50, [pr(50, { author: "alex" }), pr(51, { author: "alex" })]),
+    stack(50, [
+      pr(50, {
+        author: "alex",
+        additions: 12,
+        deletions: 3,
+        reviewers: [
+          { login: "maya", avatarUrl: null, bot: false, state: "approved" },
+          { login: "ci-bot", avatarUrl: null, bot: true, state: "commented" },
+        ],
+      }),
+      pr(51, { author: "alex" }),
+    ]),
     // All merged: not open, so not listed.
     stack(40, [pr(40, { state: "merged" }), pr(41, { state: "merged" })]),
   ],
@@ -287,6 +298,21 @@ it("shows each stack as a row of PR boxes, the trunk PR on the left, by default"
   // Each box says what GitHub says about that PR.
   expect(boxes[0]).toContain("No review");
   expect(boxes[0]).toContain("yours");
+  // A box shows its lines, its reviewers (a bot's avatar is square) and a GitHub link.
+  const first = stack.querySelector("[title*=' · ']") as HTMLElement;
+  expect(first.textContent).toContain("+12 −3");
+  const faces = [...first.querySelectorAll("[title*='approved'] > span")];
+  expect(faces.map((f) => f.textContent)).toEqual(["m", "c"]);
+  expect(faces.map((f) => f.hasAttribute("data-bot"))).toEqual([false, true]);
+  expect(first.querySelector("[title*='approved']")?.getAttribute("title")).toBe(
+    "maya approved\nci-bot (bot) commented",
+  );
+  expect(first.querySelector('a[aria-label="Open #50 on GitHub"]')?.getAttribute("href")).toBe(
+    "https://github.com/acme/app/pull/50",
+  );
+  // A PR read before Strata kept its lines shows none.
+  const second = stack.querySelectorAll("[title*=' · ']")[1] as HTMLElement;
+  expect(second.textContent).not.toMatch(/\+\d/);
   // The lone #60 is a row with one box.
   const lone = [...container.querySelectorAll("article")].find((a) =>
     a.textContent?.includes("My PR 60"),

@@ -55,6 +55,20 @@ export interface StackPr {
    */
   latestReview?: "approved" | "changes-requested" | null;
   checks: "success" | "failure" | "pending" | null;
+  /** Lines added and removed, as GitHub counts them. Missing on PRs read before Strata kept them. */
+  additions?: number;
+  deletions?: number;
+  /** Each reviewer's latest review, oldest first. Missing on PRs read before Strata kept them. */
+  reviewers?: PrReviewer[];
+}
+
+/** One reviewer of a PR and what their latest review says. */
+export interface PrReviewer {
+  login: string;
+  avatarUrl: string | null;
+  /** A GitHub App or bot account, not a person. */
+  bot: boolean;
+  state: "approved" | "changes-requested" | "commented" | "dismissed";
 }
 
 export interface BaseChange {

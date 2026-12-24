@@ -144,11 +144,21 @@ await remote.write(
   "main",
 );
 const rollup = (state: string) => ({ nodes: [{ commit: { statusCheckRollup: { state } } }] });
+// Each reviewer's latest review: a person (maya) and a bot, with no avatar
+// URL, so the app draws their initials and the page makes no outside request.
+const reviewer = (login: string, state: string, bot = false) => ({
+  state,
+  author: { __typename: bot ? "Bot" : "User", login, avatarUrl: null },
+});
+const reviewers = (...nodes: ReturnType<typeof reviewer>[]) => ({ nodes });
 demo.github.prs.push(
   prNode(9, h9, {
     title: "Cache forecasts per account",
     reviewDecision: "APPROVED",
     commits: rollup("SUCCESS"),
+    additions: 42,
+    deletions: 7,
+    reviewers: reviewers(reviewer("maya", "APPROVED"), reviewer("review-bot", "APPROVED", true)),
     updatedAt: "2026-10-01T00:50:00Z",
   }),
   prNode(10, h10, {
@@ -156,6 +166,9 @@ demo.github.prs.push(
     baseRefName: "b9",
     reviewDecision: "REVIEW_REQUIRED",
     commits: rollup("PENDING"),
+    additions: 18,
+    deletions: 3,
+    reviewers: reviewers(reviewer("review-bot", "COMMENTED", true)),
     updatedAt: "2026-10-01T00:45:00Z",
   }),
   prNode(11, h11, {
@@ -163,6 +176,9 @@ demo.github.prs.push(
     baseRefName: "b10",
     isDraft: true,
     commits: rollup("FAILURE"),
+    additions: 120,
+    deletions: 0,
+    reviewers: reviewers(),
     updatedAt: "2026-10-01T00:46:00Z",
   }),
 );

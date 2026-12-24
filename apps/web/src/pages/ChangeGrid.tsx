@@ -1,4 +1,4 @@
-import type { PathPr } from "@strata/core/model";
+import type { PathPr, PrReviewer } from "@strata/core/model";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { Icon } from "../components/Icon";
@@ -243,40 +243,40 @@ function Joint({ width = 14 }: { width?: number }) {
 /* ---------- Rows ---------- */
 
 /** Fixed width so the boxes line up in columns: the trunk PR of every stack in one column. */
-const LANE_BOX = 208;
+const LANE_BOX = 264;
 
 /**
- * A row for each stack: the title on the left, then one fixed-width box for
- * each PR, joined by arrows, so position 1, 2, 3 line up down the page.
+ * A row for each stack: the title across the top, then its status and who
+ * on the left and one fixed-width box for each PR, joined by arrows, so
+ * position 1, 2, 3 line up down the page.
  */
 function LaneRow({ row }: { row: Row }) {
   return (
-    <RowShell row={row} className="flex min-w-max items-stretch gap-4 px-3 py-2.5 hover:bg-hover">
-      <div className="flex w-72 shrink-0 flex-col justify-center gap-1">
-        <RowTitle row={row} className="truncate font-medium" />
-        <div className="flex items-center gap-2 text-[12px] text-faint">
+    <RowShell row={row} className="flex min-w-max flex-col gap-2 px-3 pt-2 pb-2.5 hover:bg-hover">
+      {/* The title has the row's whole width; only a very long one is cut. */}
+      <div className="flex items-center gap-2">
+        <RowTitle row={row} className="max-w-[900px] truncate font-medium" />
+        <span className="flex-1" />
+        <GitHubButton row={row} />
+      </div>
+      <div className="flex items-stretch gap-4">
+        <div className="flex w-48 shrink-0 flex-col justify-center gap-1 text-[12px] text-faint">
           <StatusLabel row={row} className="font-medium" />
           <span className="truncate">
-            · <When row={row} />
+            <When row={row} />
+            {row.strata && <span> · {row.strata}</span>}
           </span>
+          <span className="truncate">{authorsOf(row).join(", ")}</span>
         </div>
-        <div className="truncate text-[12px] text-faint">
-          {authorsOf(row).join(", ")}
-          {row.strata && <span> · {row.strata}</span>}
+        <div className="flex items-stretch">
+          {boxesOf(row).map((pr, i) => (
+            <div key={pr.number} className="flex items-stretch">
+              {i > 0 && <Joint />}
+              <LaneBox row={row} pr={pr} />
+            </div>
+          ))}
         </div>
       </div>
-      <div className="flex items-stretch">
-        {boxesOf(row).map((pr, i) => (
-          <div key={pr.number} className="flex items-stretch">
-            {i > 0 && <Joint />}
-            <LaneBox row={row} pr={pr} />
-          </div>
-        ))}
-      </div>
-      <span className="flex-1" />
-      <span className="flex items-center">
-        <GitHubButton row={row} />
-      </span>
     </RowShell>
   );
 }
@@ -290,7 +290,7 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
   return (
     <div
       title={boxTitle(row, pr)}
-      className={`flex flex-col justify-between gap-1 rounded-md border bg-raised px-2.5 py-1.5 text-[12px] ${
+      className={`flex flex-col justify-between gap-1 rounded-md border bg-raised py-1.5 pr-1 pl-2.5 text-[12px] ${
         mine ? "border-accent-line" : "border-line"
       } ${pr.draft ? "border-dashed" : ""} ${done ? "opacity-60" : ""}`}
       style={{ width: LANE_BOX, boxShadow: `inset 0 2px 0 ${kind.color}` }}
@@ -302,10 +302,21 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
         <span className={`min-w-0 flex-1 truncate ${done ? "line-through" : ""}`}>
           {pr.title ?? ""}
         </span>
+        <a
+          href={prUrl(row.repo, pr.number)}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Open #${pr.number} on GitHub`}
+          title={`Open #${pr.number} on GitHub`}
+          className="inline-flex size-5 shrink-0 items-center justify-center rounded text-faint hover:bg-active hover:text-text"
+        >
+          <Icon name="external" />
+        </a>
       </div>
-      <div className="flex items-center gap-2 text-[11px] text-muted">
-        <span style={{ color: review.color }}>
+      <div className="flex items-center gap-2 whitespace-nowrap pr-1.5 text-[11px] text-muted [&>*]:shrink-0">
+        <span className="flex items-center gap-1" style={{ color: review.color }}>
           {review.mark} {review.label === "No review" ? "Review" : review.label.split(" ")[0]}
+          <Reviewers reviewers={pr.reviewers ?? []} />
         </span>
         {checks && (
           <span className="flex items-center gap-1">
@@ -314,10 +325,80 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
           </span>
         )}
         <span className="flex-1" />
+        <Size pr={pr} />
         {mine && <span className="font-medium text-accent">{mineWords(row).short}</span>}
         {done && <span>{kind.label}</span>}
       </div>
     </div>
+  );
+}
+
+/** "+42 −7": lines added and removed, as GitHub counts them. */
+function Size({ pr }: { pr: PathPr }) {
+  if (pr.additions === undefined || pr.deletions === undefined) return null;
+  return (
+    <span
+      className="font-mono tabular-nums"
+      title={`${pr.additions} lines added, ${pr.deletions} removed`}
+    >
+      <span className="text-add">+{pr.additions}</span>{" "}
+      <span className="text-del">−{pr.deletions}</span>
+    </span>
+  );
+}
+
+const REVIEW_RING: Record<PrReviewer["state"], string> = {
+  approved: "var(--add)",
+  "changes-requested": "var(--del)",
+  commented: "var(--line-2)",
+  dismissed: "var(--line-2)",
+};
+
+const REVIEW_WORD: Record<PrReviewer["state"], string> = {
+  approved: "approved",
+  "changes-requested": "requested changes",
+  commented: "commented",
+  dismissed: "review dismissed",
+};
+
+/**
+ * Each reviewer's avatar, stacked and a little offset. A bot's is square,
+ * as on GitHub, and a ring gives what they said.
+ */
+function Reviewers({ reviewers, max = 4 }: { reviewers: PrReviewer[]; max?: number }) {
+  if (reviewers.length === 0) return null;
+  const shown = reviewers.slice(0, max);
+  return (
+    <span
+      className="ml-0.5 flex items-center"
+      title={reviewers
+        .map((r) => `${r.login}${r.bot ? " (bot)" : ""} ${REVIEW_WORD[r.state]}`)
+        .join("\n")}
+    >
+      {shown.map((r, i) => (
+        <span
+          key={r.login}
+          data-bot={r.bot || undefined}
+          className={`relative inline-flex size-[18px] shrink-0 items-center justify-center overflow-hidden font-medium text-[9px] text-muted uppercase ${
+            r.bot ? "rounded-[3px]" : "rounded-full"
+          }`}
+          style={{
+            marginLeft: i === 0 ? 0 : -6,
+            // Solid, so the face below does not show through.
+            background: "color-mix(in srgb, var(--fg-3) 28%, var(--raised))",
+            zIndex: shown.length - i,
+            boxShadow: `0 0 0 1.5px var(--raised), 0 0 0 2.5px ${REVIEW_RING[r.state]}`,
+          }}
+        >
+          {r.avatarUrl ? (
+            <img src={r.avatarUrl} alt="" className="size-full object-cover" loading="lazy" />
+          ) : (
+            r.login.slice(0, 1)
+          )}
+        </span>
+      ))}
+      {reviewers.length > max && <span className="ml-1 text-faint">+{reviewers.length - max}</span>}
+    </span>
   );
 }
 

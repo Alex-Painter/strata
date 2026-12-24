@@ -32,3 +32,47 @@ it("reads the PRs in batches, and leaves out a PR GitHub cannot find", async () 
   expect(status.get(1)).toMatchObject({ state: "merged", checks: "failure" });
   expect(status.get(2)).toMatchObject({ state: "open", review: "changes-requested" });
 });
+
+it("reads each PR's lines and reviewers, telling bots from people", async () => {
+  const port = {
+    async graphql(query: string) {
+      expect(query).toContain("additions deletions");
+      expect(query).toContain("avatarUrl(size: 48)");
+      return {
+        repository: {
+          p0: {
+            number: 5,
+            title: "PR 5",
+            state: "OPEN",
+            isDraft: false,
+            reviewDecision: null,
+            additions: 30,
+            deletions: 4,
+            reviewers: {
+              nodes: [
+                {
+                  state: "APPROVED",
+                  author: { __typename: "User", login: "maya", avatarUrl: "a" },
+                },
+                { state: "COMMENTED", author: { __typename: "Bot", login: "ci", avatarUrl: null } },
+                // A deleted account, and a review state Strata does not know: left out.
+                { state: "APPROVED", author: null },
+                { state: "PENDING", author: { __typename: "User", login: "kim" } },
+              ],
+            },
+            commits: { nodes: [] },
+          },
+        },
+      };
+    },
+  } as unknown as GitHubPort;
+  const status = await readPrStatus(port, "acme/app", [5]);
+  expect(status.get(5)).toMatchObject({
+    additions: 30,
+    deletions: 4,
+    reviewers: [
+      { login: "maya", avatarUrl: "a", bot: false, state: "approved" },
+      { login: "ci", avatarUrl: null, bot: true, state: "commented" },
+    ],
+  });
+});

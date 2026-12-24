@@ -417,6 +417,9 @@ function authoredSearch(
     author: pr.author,
     repository: { nameWithOwner: repo },
     reviewDecision: pr.reviewDecision,
+    additions: pr.additions,
+    deletions: pr.deletions,
+    reviewers: pr.reviewers,
     commits: pr.commits,
   }));
   const end = start + nodes.length;

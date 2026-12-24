@@ -4,7 +4,16 @@
  * the Changes list stays fresh for about one request per repo.
  */
 import type { PathPr } from "@strata/core";
-import { CHECKS, LATEST_REVIEWS, type LatestReviews, latestReviewOf, REVIEWS } from "./graphql.js";
+import {
+  CHECKS,
+  LATEST_REVIEWS,
+  type LatestReviews,
+  latestReviewOf,
+  PR_DETAIL_FIELDS,
+  REVIEWS,
+  type ReviewerNodes,
+  reviewersOf,
+} from "./graphql.js";
 import type { GitHubPort } from "./port.js";
 import { splitRepo } from "./pr-index.js";
 
@@ -14,7 +23,16 @@ export const STATUS_BATCH = 100;
 /** The fields of a PR that do not come from inference, as the Changes list keeps them. */
 export type PrStatus = Pick<
   PathPr,
-  "number" | "state" | "draft" | "review" | "latestReview" | "checks" | "title"
+  | "number"
+  | "state"
+  | "draft"
+  | "review"
+  | "latestReview"
+  | "checks"
+  | "title"
+  | "additions"
+  | "deletions"
+  | "reviewers"
 >;
 
 export interface StatusNode {
@@ -24,6 +42,9 @@ export interface StatusNode {
   isDraft: boolean;
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   latestOpinionatedReviews?: LatestReviews | null;
+  additions?: number;
+  deletions?: number;
+  reviewers?: ReviewerNodes | null;
   commits: { nodes: ({ commit: { statusCheckRollup: { state: string } | null } } | null)[] };
 }
 
@@ -39,6 +60,7 @@ export function prStatusQuery(count: number): string {
     (_, i) => `
     p${i}: pullRequest(number: $n${i}) {
       number title state isDraft reviewDecision ${LATEST_REVIEWS}
+      ${PR_DETAIL_FIELDS}
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     }`,
   ).join("");
@@ -83,5 +105,8 @@ function toStatus(node: StatusNode): PrStatus {
     review: node.reviewDecision ? REVIEWS[node.reviewDecision] : null,
     latestReview: latestReviewOf(node.latestOpinionatedReviews),
     checks: rollup ? (CHECKS[rollup] ?? null) : null,
+    additions: node.additions,
+    deletions: node.deletions,
+    reviewers: reviewersOf(node.reviewers),
   };
 }

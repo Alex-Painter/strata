@@ -4,7 +4,14 @@
  */
 import type { AuthoredPr } from "@strata/core";
 import { VIEWER_QUERY, type ViewerPage } from "./assigned.js";
-import { CHECKS, type PageInfo, REVIEWS } from "./graphql.js";
+import {
+  CHECKS,
+  type PageInfo,
+  PR_DETAIL_FIELDS,
+  REVIEWS,
+  type ReviewerNodes,
+  reviewersOf,
+} from "./graphql.js";
 import { GitHubError, type GitHubPort } from "./port.js";
 import { splitRepo } from "./pr-index.js";
 
@@ -19,6 +26,7 @@ query StrataAuthored($q: String!, $cursor: String) {
         author { login }
         repository { nameWithOwner }
         reviewDecision
+        ${PR_DETAIL_FIELDS}
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
       }
     }
@@ -36,6 +44,9 @@ export interface AuthoredNode {
   author: { login: string } | null;
   repository: { nameWithOwner: string };
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
+  additions?: number;
+  deletions?: number;
+  reviewers?: ReviewerNodes | null;
   commits: { nodes: ({ commit: { statusCheckRollup: { state: string } | null } } | null)[] };
 }
 
@@ -88,5 +99,8 @@ function toAuthoredPr(node: AuthoredNode): AuthoredPr {
     updatedAt: node.updatedAt,
     review: node.reviewDecision ? REVIEWS[node.reviewDecision] : null,
     checks: rollup ? (CHECKS[rollup] ?? null) : null,
+    additions: node.additions,
+    deletions: node.deletions,
+    reviewers: reviewersOf(node.reviewers),
   };
 }

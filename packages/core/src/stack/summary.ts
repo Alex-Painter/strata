@@ -27,6 +27,9 @@ export function summarizeStack(stack: Stack): StackSummary {
     review: pr.review,
     latestReview: pr.latestReview ?? null,
     checks: pr.checks,
+    additions: pr.additions,
+    deletions: pr.deletions,
+    reviewers: pr.reviewers,
   }));
   return {
     id: stack.id,

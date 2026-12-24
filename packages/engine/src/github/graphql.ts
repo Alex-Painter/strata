@@ -3,7 +3,7 @@
  * shapes to the core model. Retarget events only exist in GraphQL (the REST
  * timeline doesn't name the old base), which is why the index uses it.
  */
-import type { BaseChange, ForcePush, StackPr } from "@strata/core";
+import type { BaseChange, ForcePush, PrReviewer, StackPr } from "@strata/core";
 
 const TIMELINE_FIELDS = `
   pageInfo { hasNextPage endCursor }
@@ -22,6 +22,40 @@ const TIMELINE_ITEMS = "itemTypes: [BASE_REF_CHANGED_EVENT, HEAD_REF_FORCE_PUSHE
  */
 export const LATEST_REVIEWS = "latestOpinionatedReviews(first: 20) { nodes { state } }";
 
+/**
+ * Lines added and removed, and each reviewer's latest review with who they
+ * are (a person or a bot) and their avatar, for the PR boxes on the list pages.
+ */
+export const PR_DETAIL_FIELDS = `additions deletions
+        reviewers: latestReviews(first: 20) { nodes { state author { __typename login avatarUrl(size: 48) } } }`;
+
+export interface ReviewerNodes {
+  nodes:
+    | ({
+        state: string;
+        author: { __typename: string; login: string; avatarUrl?: string | null } | null;
+      } | null)[]
+    | null;
+}
+
+const REVIEWER_STATES: Record<string, PrReviewer["state"]> = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes-requested",
+  COMMENTED: "commented",
+  DISMISSED: "dismissed",
+};
+
+/** Each reviewer GitHub lists, with a known state; a deleted account ("ghost") is left out. */
+export function reviewersOf(reviews: ReviewerNodes | null | undefined): PrReviewer[] | undefined {
+  if (!reviews) return undefined;
+  return (reviews.nodes ?? []).flatMap((node) => {
+    const state = node && REVIEWER_STATES[node.state];
+    if (!node?.author || !state) return [];
+    const { __typename, login, avatarUrl } = node.author;
+    return [{ login, avatarUrl: avatarUrl ?? null, bot: __typename === "Bot", state }];
+  });
+}
+
 /** Newest-updated first, so a refresh can stop once it reaches what it has. */
 export const PR_PAGE_QUERY = `
 query StrataPrPage($owner: String!, $name: String!, $cursor: String) {
@@ -37,6 +71,7 @@ query StrataPrPage($owner: String!, $name: String!, $cursor: String) {
         mergeCommit { oid }
         reviewDecision
         ${LATEST_REVIEWS}
+        ${PR_DETAIL_FIELDS}
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
         timelineItems(first: 50, ${TIMELINE_ITEMS}) {${TIMELINE_FIELDS}
         }
@@ -99,6 +134,9 @@ export interface PrNode {
   mergeCommit: { oid: string } | null;
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   latestOpinionatedReviews?: LatestReviews | null;
+  additions?: number;
+  deletions?: number;
+  reviewers?: ReviewerNodes | null;
   commits: {
     nodes: ({ commit: { statusCheckRollup: { state: string } | null } } | null)[];
   };
@@ -189,5 +227,8 @@ export function toStackPr(node: PrNode, events: (TimelineNode | null)[]): StackP
     review: node.reviewDecision ? REVIEWS[node.reviewDecision] : null,
     latestReview: latestReviewOf(node.latestOpinionatedReviews),
     checks: rollup ? (CHECKS[rollup] ?? null) : null,
+    additions: node.additions,
+    deletions: node.deletions,
+    reviewers: reviewersOf(node.reviewers),
   };
 }

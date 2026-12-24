@@ -54,6 +54,9 @@ export interface StackPrSummary {
   review: StackPr["review"];
   latestReview?: StackPr["latestReview"];
   checks: StackPr["checks"];
+  additions?: StackPr["additions"];
+  deletions?: StackPr["deletions"];
+  reviewers?: StackPr["reviewers"];
 }
 
 /**
@@ -65,7 +68,7 @@ export type PathPr = Pick<
   StackPrSummary,
   "number" | "author" | "createdAt" | "state" | "draft" | "review" | "checks"
 > &
-  Partial<Pick<StackPrSummary, "latestReview">> &
+  Partial<Pick<StackPrSummary, "latestReview" | "additions" | "deletions" | "reviewers">> &
   Partial<Pick<StackPrSummary, "title" | "url" | "baseRef" | "headRef">>;
 
 export interface StackSummary {
