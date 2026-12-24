@@ -545,6 +545,8 @@ function authoredSearch(
     deletions: pr.deletions,
     files: pr.files,
     reviewers: pr.reviewers,
+    reviewThreads: pr.reviewThreads,
+    comments: pr.comments,
     commits: pr.commits,
   }));
   const end = start + nodes.length;

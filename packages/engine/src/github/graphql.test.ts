@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import page from "./fixtures/pr-page.json" with { type: "json" };
-import { latestReviewOf, type PrNode, type PrPage, toStackPr } from "./graphql.js";
+import { commentsOf, latestReviewOf, type PrNode, type PrPage, toStackPr } from "./graphql.js";
 
 /** A page in the exact shape GitHub returns, nulls included. */
 const nodes = ((page as PrPage).repository?.pullRequests.nodes ?? []).filter(
@@ -84,5 +84,26 @@ describe("latestReviewOf", () => {
     expect(latestReviewOf({ nodes: [{ state: "APPROVED" }, { state: "CHANGES_REQUESTED" }] })).toBe(
       "changes-requested",
     );
+  });
+});
+
+describe("commentsOf", () => {
+  it("counts the PR's own comments and its threads' comments, and the resolved threads", () => {
+    const thread = (isResolved: boolean, count: number) => ({
+      isResolved,
+      comments: { totalCount: count },
+    });
+    expect(
+      commentsOf({
+        comments: { totalCount: 2 },
+        reviewThreads: { totalCount: 3, nodes: [thread(true, 3), thread(false, 1), null] },
+      }),
+    ).toEqual({ total: 6, threads: 3, resolved: 1 });
+    expect(commentsOf({ comments: { totalCount: 0 } })).toEqual({
+      total: 0,
+      threads: 0,
+      resolved: 0,
+    });
+    expect(commentsOf({})).toBeUndefined();
   });
 });

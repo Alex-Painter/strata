@@ -24,7 +24,7 @@ import {
 import { GitHubError, type GitHubPort } from "./port.js";
 
 /** 2: PRs carry baseOid. 3: PRs carry additions, deletions and reviewers. 4: those lines leave tests out. */
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 5;
 const DAY = 24 * 60 * 60 * 1000;
 /** Overlap with the last fetch, for PRs that changed while it ran. */
 const SLACK = 10 * 60 * 1000;

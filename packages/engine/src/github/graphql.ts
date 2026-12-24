@@ -7,6 +7,7 @@ import {
   type BaseChange,
   createPathClassifier,
   type ForcePush,
+  type PrComments,
   type PrReviewer,
   type StackPr,
 } from "@strata/core";
@@ -35,7 +36,35 @@ export const LATEST_REVIEWS = "latestOpinionatedReviews(first: 20) { nodes { sta
  */
 export const PR_DETAIL_FIELDS = `additions deletions
         files(first: 100) { nodes { path additions deletions } }
-        reviewers: latestReviews(first: 20) { nodes { state author { __typename login avatarUrl(size: 48) } } }`;
+        reviewers: latestReviews(first: 20) { nodes { state author { __typename login avatarUrl(size: 48) } } }
+        comments { totalCount }
+        reviewThreads(first: 100) { totalCount nodes { isResolved comments { totalCount } } }`;
+
+export interface ThreadNodes {
+  totalCount: number;
+  nodes: ({ isResolved: boolean; comments: { totalCount: number } | null } | null)[] | null;
+}
+
+/**
+ * The PR's comments: those on the PR as a whole plus those in its review
+ * threads, and how many threads are resolved. GitHub lists up to 100
+ * threads; comments in threads past those are not counted. Missing when
+ * GitHub gave neither.
+ */
+export function commentsOf(node: {
+  comments?: { totalCount: number } | null;
+  reviewThreads?: ThreadNodes | null;
+}): PrComments | undefined {
+  if (!node.comments && !node.reviewThreads) return undefined;
+  const threads = (node.reviewThreads?.nodes ?? []).flatMap((t) => (t ? [t] : []));
+  return {
+    total:
+      (node.comments?.totalCount ?? 0) +
+      threads.reduce((sum, t) => sum + (t.comments?.totalCount ?? 0), 0),
+    threads: node.reviewThreads?.totalCount ?? threads.length,
+    resolved: threads.filter((t) => t.isResolved).length,
+  };
+}
 
 export interface ReviewerNodes {
   nodes:
@@ -173,6 +202,8 @@ export interface PrNode {
   deletions?: number;
   files?: FileNodes | null;
   reviewers?: ReviewerNodes | null;
+  reviewThreads?: ThreadNodes | null;
+  comments?: { totalCount: number } | null;
   commits: {
     nodes: ({ commit: { statusCheckRollup: { state: string } | null } } | null)[];
   };
@@ -265,5 +296,6 @@ export function toStackPr(node: PrNode, events: (TimelineNode | null)[]): StackP
     checks: rollup ? (CHECKS[rollup] ?? null) : null,
     ...implementationSize(node),
     reviewers: reviewersOf(node.reviewers),
+    comments: commentsOf(node),
   };
 }

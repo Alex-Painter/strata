@@ -6,6 +6,7 @@ import type { AuthoredPr } from "@strata/core";
 import { VIEWER_QUERY, type ViewerPage } from "./assigned.js";
 import {
   CHECKS,
+  commentsOf,
   type FileNodes,
   implementationSize,
   type PageInfo,
@@ -13,6 +14,7 @@ import {
   REVIEWS,
   type ReviewerNodes,
   reviewersOf,
+  type ThreadNodes,
 } from "./graphql.js";
 import { GitHubError, type GitHubPort } from "./port.js";
 import { splitRepo } from "./pr-index.js";
@@ -56,6 +58,8 @@ export interface AuthoredNode {
   deletions?: number;
   files?: FileNodes | null;
   reviewers?: ReviewerNodes | null;
+  reviewThreads?: ThreadNodes | null;
+  comments?: { totalCount: number } | null;
   commits: { nodes: ({ commit: { statusCheckRollup: { state: string } | null } } | null)[] };
 }
 
@@ -110,6 +114,7 @@ function toAuthoredPr(node: AuthoredNode): AuthoredPr {
     checks: rollup ? (CHECKS[rollup] ?? null) : null,
     ...implementationSize(node),
     reviewers: reviewersOf(node.reviewers),
+    comments: commentsOf(node),
     ...(node.headRefOid && node.headRefName && node.baseRefName
       ? {
           merge: {

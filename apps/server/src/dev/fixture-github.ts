@@ -153,8 +153,20 @@ const reviewer = (login: string, state: string, bot = false) => ({
   author: { __typename: bot ? "Bot" : "User", login, avatarUrl: null },
 });
 const reviewers = (...nodes: ReturnType<typeof reviewer>[]) => ({ nodes });
+// Comments on the PR and its review threads: resolved first, then open ones.
+const talk = (general: number, resolved: number[], open: number[]) => ({
+  comments: { totalCount: general },
+  reviewThreads: {
+    totalCount: resolved.length + open.length,
+    nodes: [
+      ...resolved.map((n) => ({ isResolved: true, comments: { totalCount: n } })),
+      ...open.map((n) => ({ isResolved: false, comments: { totalCount: n } })),
+    ],
+  },
+});
 demo.github.prs.push(
   prNode(9, h9, {
+    ...talk(1, [2, 1], []),
     title: "Cache forecasts per account",
     reviewDecision: "APPROVED",
     commits: rollup("SUCCESS"),
@@ -166,6 +178,7 @@ demo.github.prs.push(
     updatedAt: "2026-10-01T00:50:00Z",
   }),
   prNode(10, h10, {
+    ...talk(0, [], [1]),
     title: "Warm the forecast cache nightly",
     baseRefName: "b9",
     reviewDecision: "REVIEW_REQUIRED",
@@ -235,6 +248,7 @@ for (const [n, oid] of [
 }
 demo.github.prs.push(
   prNode(12, h12, {
+    ...talk(2, [3, 1], [2]),
     ...own,
     title: "Add a health check endpoint",
     reviewDecision: "APPROVED",
@@ -256,6 +270,7 @@ demo.github.prs.push(
     updatedAt: "2026-10-01T00:31:00Z",
   }),
   prNode(14, h14, {
+    ...talk(0, [1], []),
     ...own,
     title:
       "Retry webhook deliveries with a backoff instead of dropping them after the first failure",
@@ -267,6 +282,7 @@ demo.github.prs.push(
     updatedAt: "2026-10-01T00:32:00Z",
   }),
   prNode(15, h15, {
+    ...talk(1, [], []),
     ...own,
     title: "Rename the nightly forecast job",
     reviewDecision: "REVIEW_REQUIRED",

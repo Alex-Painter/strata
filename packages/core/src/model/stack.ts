@@ -63,6 +63,17 @@ export interface StackPr {
   deletions?: number;
   /** Each reviewer's latest review, oldest first. Missing on PRs read before Strata kept them. */
   reviewers?: PrReviewer[];
+  /** Its comments and review threads. Missing on PRs read before Strata kept them. */
+  comments?: PrComments;
+}
+
+/** How much talk a PR has, and how much of it is settled. */
+export interface PrComments {
+  /** Every comment: on the PR as a whole and in its review threads. */
+  total: number;
+  /** Review threads (line comments with their replies), which can be resolved. */
+  threads: number;
+  resolved: number;
 }
 
 /** One reviewer of a PR and what their latest review says. */

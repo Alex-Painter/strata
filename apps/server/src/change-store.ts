@@ -41,7 +41,7 @@ export function pathPrsOf(stack: Stack | null | undefined): string | null {
     const { number, author, createdAt, state, draft, review, checks } = pr;
     const { title, url, baseRef, headRef } = pr;
     const latestReview = pr.latestReview ?? null;
-    const { additions, deletions, reviewers } = pr;
+    const { additions, deletions, reviewers, comments } = pr;
     return [
       {
         number,
@@ -59,6 +59,7 @@ export function pathPrsOf(stack: Stack | null | undefined): string | null {
         additions,
         deletions,
         reviewers,
+        comments,
       },
     ];
   });

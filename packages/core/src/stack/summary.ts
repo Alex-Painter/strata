@@ -30,6 +30,7 @@ export function summarizeStack(stack: Stack): StackSummary {
     additions: pr.additions,
     deletions: pr.deletions,
     reviewers: pr.reviewers,
+    comments: pr.comments,
   }));
   return {
     id: stack.id,

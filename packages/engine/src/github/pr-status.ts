@@ -6,6 +6,7 @@
 import type { PathPr } from "@strata/core";
 import {
   CHECKS,
+  commentsOf,
   type FileNodes,
   implementationSize,
   LATEST_REVIEWS,
@@ -15,6 +16,7 @@ import {
   REVIEWS,
   type ReviewerNodes,
   reviewersOf,
+  type ThreadNodes,
 } from "./graphql.js";
 import type { GitHubPort } from "./port.js";
 import { splitRepo } from "./pr-index.js";
@@ -35,6 +37,7 @@ export type PrStatus = Pick<
   | "additions"
   | "deletions"
   | "reviewers"
+  | "comments"
 >;
 
 export interface StatusNode {
@@ -48,6 +51,8 @@ export interface StatusNode {
   deletions?: number;
   files?: FileNodes | null;
   reviewers?: ReviewerNodes | null;
+  reviewThreads?: ThreadNodes | null;
+  comments?: { totalCount: number } | null;
   commits: { nodes: ({ commit: { statusCheckRollup: { state: string } | null } } | null)[] };
 }
 
@@ -110,5 +115,6 @@ function toStatus(node: StatusNode): PrStatus {
     checks: rollup ? (CHECKS[rollup] ?? null) : null,
     ...implementationSize(node),
     reviewers: reviewersOf(node.reviewers),
+    comments: commentsOf(node),
   };
 }
