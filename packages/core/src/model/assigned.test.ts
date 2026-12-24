@@ -42,11 +42,47 @@ describe("allApproved", () => {
     expect(allApproved([pr(1, { review: "approved" }), pr(2, { review: "approved" })])).toBe(true);
   });
 
-  it("counts an approval GitHub leaves out, such as a bot's", () => {
+  it("goes by GitHub's decision or a latest review on PRs read before Strata kept reviewers", () => {
     expect(allApproved([pr(1, { review: "approved" }), pr(2, { latestReview: "approved" })])).toBe(
       true,
     );
     expect(allApproved([pr(1, { review: null, latestReview: "approved" })])).toBe(true);
+  });
+
+  it("needs a person's approval: a bot's alone does not count", () => {
+    const person = { login: "maya", avatarUrl: null, bot: false };
+    const bot = { login: "review-bot", avatarUrl: null, bot: true };
+    // GitHub's decision can count a bot; the reviewers say who approved.
+    expect(
+      allApproved([pr(1, { review: "approved", reviewers: [{ ...bot, state: "approved" }] })]),
+    ).toBe(false);
+    expect(
+      allApproved([
+        pr(1, {
+          reviewers: [
+            { ...bot, state: "approved" },
+            { ...person, state: "approved" },
+          ],
+        }),
+      ]),
+    ).toBe(true);
+    // Every open PR needs one.
+    expect(
+      allApproved([
+        pr(1, { reviewers: [{ ...person, state: "approved" }] }),
+        pr(2, { reviewers: [{ ...bot, state: "approved" }] }),
+      ]),
+    ).toBe(false);
+    expect(
+      allApproved([
+        pr(1, {
+          reviewers: [
+            { ...person, state: "approved" },
+            { ...bot, state: "changes-requested" },
+          ],
+        }),
+      ]),
+    ).toBe(false);
   });
 
   it("is false while one open PR has no approval", () => {

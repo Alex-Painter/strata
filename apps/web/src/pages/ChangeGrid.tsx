@@ -1,4 +1,5 @@
 import type { PathPr, PrReviewer } from "@strata/core/model";
+import { personApproved } from "@strata/core/model";
 import type { CSSProperties, MouseEvent, ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { Icon } from "../components/Icon";
@@ -83,16 +84,33 @@ const PR_KIND: Record<PrKind, { label: string; color: string }> = {
   waiting: { label: "Needs review", color: "var(--fg-3)" },
 };
 
-type Review = { mark: string; label: string; color: string };
+type Review = { mark: string; word: string; label: string; color: string } | null;
 
+/**
+ * What the reviews say, for the box. An approval counts only from a person:
+ * a PR that only bots approved still waits for a person's review. Null for a
+ * PR that is not open, and for one read before Strata kept its reviewers
+ * that nobody approved.
+ */
 function reviewOf(pr: PathPr): Review {
-  if (pr.review === "changes-requested" || pr.latestReview === "changes-requested") {
-    return { mark: "✕", label: "Changes requested", color: "var(--del)" };
+  if (pr.state !== "open") return null;
+  if (
+    pr.review === "changes-requested" ||
+    pr.latestReview === "changes-requested" ||
+    pr.reviewers?.some((r) => r.state === "changes-requested")
+  ) {
+    return { mark: "✕", word: "Changes", label: "Changes requested", color: "var(--del)" };
   }
-  if (pr.review === "approved" || pr.latestReview === "approved") {
-    return { mark: "✓", label: "Approved", color: "var(--add)" };
+  if (personApproved(pr)) {
+    return { mark: "✓", word: "Approved", label: "Approved", color: "var(--add)" };
   }
-  return { mark: "○", label: "No review", color: "var(--fg-3)" };
+  if (!pr.reviewers || pr.draft) return null;
+  return {
+    mark: "◌",
+    word: "Needs a person",
+    label: "Waits for a person's review",
+    color: "var(--chg)",
+  };
 }
 
 type Checks = { label: string; color: string } | null;
@@ -131,7 +149,7 @@ function boxTitle(row: Row, pr: PathPr): string {
   return [
     `#${pr.number}${pr.title ? ` ${pr.title}` : ""}`,
     PR_KIND[prKind(pr)].label,
-    reviewOf(pr).label,
+    reviewOf(pr)?.label,
     checks?.label,
     pr.author ? `by ${pr.author}` : null,
     pr.createdAt ? `opened ${ago(pr.createdAt)}` : null,
@@ -314,10 +332,12 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
         </a>
       </div>
       <div className="flex items-center gap-2 whitespace-nowrap pr-1.5 text-[11px] text-muted [&>*]:shrink-0">
-        <span className="flex items-center gap-1" style={{ color: review.color }}>
-          {review.mark} {review.label === "No review" ? "Review" : review.label.split(" ")[0]}
-          <Reviewers reviewers={pr.reviewers ?? []} />
-        </span>
+        {review && (
+          <span style={{ color: review.color }} title={review.label}>
+            {review.mark} {review.word}
+          </span>
+        )}
+        <Reviewers reviewers={pr.reviewers ?? []} />
         {checks && (
           <span className="flex items-center gap-1">
             <Dot color={checks.color} size={6} />

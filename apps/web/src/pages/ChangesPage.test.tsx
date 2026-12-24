@@ -63,6 +63,29 @@ const list: ChangeSummary[] = [
     origin: "assigned",
     yours: [{ number: 6, reasons: [{ kind: "reviewed" }], active: true, seenAt }],
   }),
+  // Asked of you, and approved, so it no longer waits on you.
+  change("12", {
+    origin: "assigned",
+    prs: [
+      {
+        number: 12,
+        author: "kim",
+        createdAt: seenAt,
+        state: "open" as const,
+        draft: false,
+        review: "approved" as const,
+        checks: null,
+      },
+    ],
+    yours: [
+      {
+        number: 12,
+        reasons: [{ kind: "review-requested", direct: true, teams: [] }],
+        active: true,
+        seenAt,
+      },
+    ],
+  }),
   // The search made #2 → #4 before #3's review moved to a longer path.
   change("8", { origin: "assigned", rootPr: 2, tipPr: 4 }),
 ];
@@ -99,7 +122,11 @@ const stacks = {
           { login: "ci-bot", avatarUrl: null, bot: true, state: "commented" },
         ],
       }),
-      pr(51, { author: "alex" }),
+      // Only a bot approved: it still waits for a person.
+      pr(51, {
+        author: "alex",
+        reviewers: [{ login: "ci-bot", avatarUrl: null, bot: true, state: "approved" }],
+      }),
     ]),
     // All merged: not open, so not listed.
     stack(40, [pr(40, { state: "merged" }), pr(41, { state: "merged" })]),
@@ -187,7 +214,7 @@ async function show(page: "review" | "yours") {
   return { container, root, section, rows };
 }
 
-it("lists what waits on your review and what you added, and searches on request", async () => {
+it("lists what waits on your review and what is approved, and searches on request", async () => {
   const { container, root, section, rows } = await show("review");
 
   const waiting = section("waiting-h");
@@ -224,8 +251,17 @@ it("lists what waits on your review and what you added, and searches on request"
   act(() => (numbers[0] as HTMLAnchorElement).click());
   expect(location.pathname).toBe(before);
 
-  // #20's stack has a Change you added, so it's listed there, not with the others.
-  expect(rows("added-h").map(([href]) => href)).toEqual(["/changes/20"]);
+  // Approved Changes you were on are in a list that starts closed.
+  // The Change added by hand (#20) is on its repo's Stacks page instead.
+  const approved = section("approved-h");
+  const toggle = approved.querySelector("button[aria-expanded]") as HTMLButtonElement;
+  expect(toggle.textContent).toBe("▸Approved1");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(rows("approved-h")).toHaveLength(0);
+  act(() => toggle.click());
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(rows("approved-h").map(([href]) => href)).toEqual(["/changes/12"]);
+  expect(container.textContent).not.toContain("Added by you");
 
   // Your own PRs and the repo's other stacks are on other pages.
   expect(section("yours-h")).toBeNull();
@@ -296,7 +332,9 @@ it("shows each stack as a row of PR boxes, the trunk PR on the left, by default"
   const boxes = [...stack.querySelectorAll("[title*=' · ']")].map((b) => b.getAttribute("title"));
   expect(boxes.map((t) => t?.split(" ")[0])).toEqual(["#50", "#51"]);
   // Each box says what GitHub says about that PR.
-  expect(boxes[0]).toContain("No review");
+  // A person's approval counts; a bot's alone does not.
+  expect(boxes[0]).toContain("Approved");
+  expect(boxes[1]).toContain("Waits for a person's review");
   expect(boxes[0]).toContain("yours");
   // A box shows its lines, its reviewers (a bot's avatar is square) and a GitHub link.
   const first = stack.querySelector("[title*=' · ']") as HTMLElement;
@@ -313,6 +351,9 @@ it("shows each stack as a row of PR boxes, the trunk PR on the left, by default"
   // A PR read before Strata kept its lines shows none.
   const second = stack.querySelectorAll("[title*=' · ']")[1] as HTMLElement;
   expect(second.textContent).not.toMatch(/\+\d/);
+  expect(first.textContent).toContain("✓ Approved");
+  expect(second.textContent).toContain("◌ Needs a person");
+  expect(stack.textContent).not.toContain("Review");
   // The lone #60 is a row with one box.
   const lone = [...container.querySelectorAll("article")].find((a) =>
     a.textContent?.includes("My PR 60"),
@@ -361,8 +402,10 @@ it("filters every list by PR number or by text", async () => {
   expect(document.activeElement).toBe(box);
 
   // A number matches any PR in the row, with or without "#".
-  type("#21");
-  expect(shown()).toEqual(["/changes/20"]);
+  // Open the Approved list so its rows show too.
+  act(() => (section("approved-h").querySelector("button") as HTMLButtonElement).click());
+  type("#12");
+  expect(shown()).toEqual(["/changes/12"]);
   expect(section("waiting-h").textContent).toContain("Nothing matches your search.");
   type("#3");
   expect(shown()).toEqual(["/changes/3"]);
@@ -370,15 +413,15 @@ it("filters every list by PR number or by text", async () => {
   // Text matches titles and authors, without regard to case.
   type("SAM");
   expect(shown()).toEqual(["/changes/3"]);
-  type("change 20");
-  expect(shown()).toEqual(["/changes/20"]);
+  type("change 12");
+  expect(shown()).toEqual(["/changes/12"]);
 
   // Escape clears the search, and every row comes back.
   act(() => {
     box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
   expect(box.value).toBe("");
-  expect(shown()).toEqual(["/changes/3", "/changes/20"]);
+  expect(shown()).toEqual(["/changes/3", "/changes/12"]);
   act(() => root.unmount());
 });
 

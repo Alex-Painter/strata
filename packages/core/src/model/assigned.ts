@@ -53,16 +53,27 @@ export function waitsOnYou(reasons: AssignedReason[]): boolean {
 }
 
 /**
- * True when the path has an open PR and every open PR on it is approved: by
- * GitHub's review decision, or by a reviewer's latest review, a bot's too,
- * with nobody asking for changes. Merged and closed PRs need nothing more.
+ * True when the path has an open PR and every open PR on it is approved by a
+ * person. Merged and closed PRs need nothing more.
  */
 export function allApproved(prs: PathPr[]): boolean {
   const open = prs.filter((pr) => pr.state === "open");
-  return open.length > 0 && open.every(isApproved);
+  return open.length > 0 && open.every(personApproved);
 }
 
-function isApproved(pr: PathPr): boolean {
-  if (pr.review === "changes-requested" || pr.latestReview === "changes-requested") return false;
+/**
+ * Whether a person approved the PR and nobody asks for changes. A bot's
+ * approval alone does not count. For a PR read before Strata kept its
+ * reviewers, GitHub's review decision or a latest review stands in.
+ */
+export function personApproved(pr: PathPr): boolean {
+  if (
+    pr.review === "changes-requested" ||
+    pr.latestReview === "changes-requested" ||
+    pr.reviewers?.some((r) => r.state === "changes-requested")
+  ) {
+    return false;
+  }
+  if (pr.reviewers) return pr.reviewers.some((r) => !r.bot && r.state === "approved");
   return pr.review === "approved" || pr.latestReview === "approved";
 }

@@ -296,7 +296,7 @@ describe("the assignment search", () => {
     expect(await titles()).toEqual(["Claude's name"]);
   });
 
-  it("stops waiting on you once every open PR on the path is approved, by a bot too", async () => {
+  it("stops waiting on you once every open PR on the path is approved, but not by a bot alone", async () => {
     // #2 asks for your review; its path is #1-#2-#3.
     demo.github.requests = { 2: { reviewers: ["alex"] } };
     const { assigned, list } = setup();
@@ -320,6 +320,29 @@ describe("the assignment search", () => {
       [2, "open", "approved", null],
       [3, "open", "review-required", "approved"],
     ]);
+  });
+
+  it("keeps waiting on you while only a bot approved an open PR", async () => {
+    demo.github.requests = { 2: { reviewers: ["alex"] } };
+    const { assigned, list } = setup();
+    await assigned.search(USER);
+    const pr = (n: number) => {
+      const found = demo.github.prs.find((p) => p.number === n);
+      if (!found) throw new Error(`The demo repo has no #${n}.`);
+      return found;
+    };
+    const face = (login: string, bot: boolean) => ({
+      __typename: bot ? "Bot" : "User",
+      login,
+      avatarUrl: null,
+    });
+    // GitHub's decision approves both, but on #3 only a bot did.
+    pr(2).reviewDecision = "APPROVED";
+    pr(3).reviewDecision = "APPROVED";
+    pr(2).reviewers = { nodes: [{ state: "APPROVED", author: face("maya", false) }] };
+    pr(3).reviewers = { nodes: [{ state: "APPROVED", author: face("review-bot", true) }] };
+    const [change] = await list();
+    expect(change?.waiting).toBe(true);
   });
 
   it("keeps waiting on you while one open PR is not approved", async () => {

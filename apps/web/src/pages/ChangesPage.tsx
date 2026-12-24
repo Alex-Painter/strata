@@ -2,6 +2,7 @@ import {
   type AssignedStatus,
   type AuthoredPr,
   type AuthoredResponse,
+  allApproved,
   type ChangeSummary,
   type MeResponse,
   type PathPr,
@@ -26,9 +27,10 @@ import { ChangeGrid, type HomeLayout, isLayout, LayoutSwitch } from "./ChangeGri
 
 /**
  * The home page: what asks for your review. Changes that wait on you (from
- * your GitHub assignments), then ones you added yourself. Strata analyses the
- * first by itself. Your own PRs are on /yours, ones you reviewed on /reviewed,
- * and each repo's other stacks on its Stacks page.
+ * your GitHub assignments), which Strata analyses by itself, then a closed
+ * list of the ones you were on that are now approved. Your own PRs are on
+ * /yours, ones you reviewed on /reviewed, and each repo's stacks (with the
+ * Changes you added by hand) on its Stacks page.
  */
 export function ChangesPage({ me }: { me: MeResponse }) {
   const queryClient = useQueryClient();
@@ -54,9 +56,9 @@ export function ChangesPage({ me }: { me: MeResponse }) {
   const hidden = changes.data?.filter(teamOnly).length ?? 0;
   const all = showTeams ? changes.data : changes.data?.filter((c) => !teamOnly(c));
   const error = changes.error?.message ?? null;
-  // A path the search made that no longer holds your PRs (they moved to a
-  // longer path) is one you were on before, not one you added.
-  const added = all?.filter((c) => c.yours.length === 0 && c.origin === "added") ?? [];
+  // Ones you were asked to review, are assigned or reviewed, whose open PRs
+  // all have a person's approval. A bot's alone keeps a Change waiting.
+  const approved = all?.filter((c) => !c.waiting && c.yours.length > 0 && allApproved(c.prs));
   return (
     <AppShell
       me={me}
@@ -78,15 +80,7 @@ export function ChangesPage({ me }: { me: MeResponse }) {
                 searchError={search.error?.message ?? assigned.error?.message ?? null}
                 teams={{ show: showTeams, hidden, onChange: setShowTeams }}
               />
-              {added.length > 0 && (
-                <section className="grid gap-3" aria-labelledby="added-h">
-                  <h2 id="added-h" className="h2">
-                    Added by you
-                    <Info text="Stacks that you selected for analysis. Nobody asked you to review them." />
-                  </h2>
-                  <ChangeList changes={added} error={null} empty="" />
-                </section>
-              )}
+              {approved && approved.length > 0 && <Approved changes={approved} />}
             </SearchContext.Provider>
           </LayoutContext.Provider>
         </div>
@@ -249,6 +243,36 @@ function WaitingOnYou({
         </p>
       ))}
       <ChangeList changes={changes} error={error} empty="Nothing is waiting on you." />
+    </section>
+  );
+}
+
+/** Changes you were on that are approved, closed until you open the list. */
+function Approved({ changes }: { changes: ChangeSummary[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="grid gap-3" aria-labelledby="approved-h">
+      <h2 id="approved-h" className="h2">
+        <button
+          type="button"
+          className="flex items-center gap-1.5"
+          aria-expanded={open}
+          aria-controls="approved-list"
+          onClick={() => setOpen(!open)}
+        >
+          <span aria-hidden className="inline-block w-3 text-muted">
+            {open ? "▾" : "▸"}
+          </span>
+          Approved
+          <span className="text-muted">{changes.length}</span>
+        </button>
+        <Info text="Changes you were asked to review, are assigned or reviewed, whose open PRs all have a person's approval." />
+      </h2>
+      {open && (
+        <div id="approved-list">
+          <ChangeList changes={changes} error={null} empty="" />
+        </div>
+      )}
     </section>
   );
 }
