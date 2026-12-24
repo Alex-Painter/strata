@@ -234,6 +234,11 @@ export type AuthoredPr = PathPr &
   Pick<StackPrSummary, "title" | "url" | "updatedAt"> & {
     /** What a merge needs to know; missing from PRs read before Strata kept it. */
     merge?: PrMergeInfo;
+    /**
+     * Who GitHub still waits on for a review: user logins and team names.
+     * Missing from PRs read before Strata asked for it.
+     */
+    requested?: string[];
   };
 
 /** A PR's branches and whether GitHub can merge it, from the list of your PRs. */

@@ -20,6 +20,7 @@ export type { AuthoredPrs } from "./github/authored.js";
 export { MergeRefused } from "./github/merge.js";
 export { createGitHubPort, GitHubError, type GitHubPort } from "./github/port.js";
 export type { PrStatus } from "./github/pr-status.js";
+export { ReviewRequestRefused } from "./github/request-review.js";
 export type { LivePrRead } from "./github/reviews.js";
 export type { LayerAnswer, LayerJudge, LayerQuestion, LayerRequest } from "./layers/judge.js";
 export {

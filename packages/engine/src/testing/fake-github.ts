@@ -40,6 +40,11 @@ import {
   type PrThreadsPage,
 } from "../github/pr-threads.js";
 import {
+  REQUEST_REVIEWS_MUTATION,
+  REVIEW_REQUEST_READ_QUERY,
+  type ReviewRequestReadPage,
+} from "../github/request-review.js";
+import {
   APPROVE_MUTATION,
   type ApprovePage,
   PR_REVIEW_QUERY,
@@ -64,6 +69,8 @@ export interface FakeGitHub extends GitHubPort {
       | "threads"
       | "merge-read"
       | "required-checks"
+      | "review-request-read"
+      | "request-reviews"
       | "retarget"
       | "merge";
     variables: Record<string, unknown>;
@@ -202,6 +209,45 @@ export function fakeGitHub(
               : null,
         };
         return page as T;
+      }
+      if (query === REVIEW_REQUEST_READ_QUERY) {
+        fake.calls.push({ query: "review-request-read", variables });
+        const node = fake.prs.find((pr) => pr.number === variables.number);
+        const page: ReviewRequestReadPage = {
+          viewer: { login: fake.viewer },
+          repository: {
+            pullRequest: node
+              ? {
+                  id: `PR_${node.number}`,
+                  number: node.number,
+                  state: node.state,
+                  author: node.author,
+                  latestReviews: {
+                    nodes: (node.reviewers?.nodes ?? []).map((n) => ({
+                      author: n?.author
+                        ? {
+                            __typename: n.author.__typename,
+                            login: n.author.login,
+                            ...(n.author.__typename === "User"
+                              ? { id: `U_${n.author.login}` }
+                              : {}),
+                          }
+                        : null,
+                    })),
+                  },
+                }
+              : null,
+          },
+        };
+        return page as T;
+      }
+      if (query === REQUEST_REVIEWS_MUTATION) {
+        fake.calls.push({ query: "request-reviews", variables });
+        const pr = byNodeId(fake, String(variables.id));
+        const asks = (fake.requests[pr.number] ??= {});
+        const logins = (variables.users as string[]).map((id) => id.replace(/^U_/, ""));
+        asks.reviewers = [...new Set([...(asks.reviewers ?? []), ...logins])];
+        return { requestReviews: { pullRequest: { number: pr.number } } } as T;
       }
       if (query === REQUIRED_CHECKS_QUERY) {
         fake.calls.push({ query: "required-checks", variables });
@@ -619,6 +665,16 @@ function authoredSearch(
     deletions: pr.deletions,
     files: pr.files,
     reviewers: pr.reviewers,
+    reviewRequests: {
+      nodes: [
+        ...(fake.requests[pr.number]?.reviewers ?? []).map((login) => ({
+          requestedReviewer: { __typename: "User", login },
+        })),
+        ...(fake.requests[pr.number]?.teams ?? []).map((team) => ({
+          requestedReviewer: { __typename: "Team", name: team.slug },
+        })),
+      ],
+    },
     reviewThreads: pr.reviewThreads,
     comments: pr.comments,
     commits: pr.commits,

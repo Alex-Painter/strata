@@ -31,6 +31,17 @@ query StrataAuthored($q: String!, $cursor: String) {
         author { login }
         repository { nameWithOwner defaultBranchRef { name } }
         reviewDecision
+        reviewRequests(first: 10) {
+          nodes {
+            requestedReviewer {
+              __typename
+              ... on User { login }
+              ... on Bot { login }
+              ... on Mannequin { login }
+              ... on Team { name }
+            }
+          }
+        }
         ${PR_DETAIL_FIELDS}
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
       }
@@ -55,6 +66,12 @@ export interface AuthoredNode {
   mergeStateStatus?: keyof typeof MERGE_STATE;
   repository: { nameWithOwner: string; defaultBranchRef?: { name: string } | null };
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
+  /** Missing from nodes recorded before Strata asked for it. */
+  reviewRequests?: {
+    nodes: ({
+      requestedReviewer: { __typename: string; login?: string; name?: string } | null;
+    } | null)[];
+  } | null;
   additions?: number;
   deletions?: number;
   files?: FileNodes | null;
@@ -122,6 +139,15 @@ function toAuthoredPr(node: AuthoredNode): AuthoredPr {
     ...implementationSize(node),
     reviewers: reviewersOf(node.reviewers),
     comments: commentsOf(node),
+    ...(node.reviewRequests
+      ? {
+          requested: node.reviewRequests.nodes.flatMap((n) => {
+            const who = n?.requestedReviewer;
+            const name = who?.login ?? who?.name;
+            return name ? [name] : [];
+          }),
+        }
+      : {}),
     ...(node.headRefOid && node.headRefName && node.baseRefName
       ? {
           merge: {

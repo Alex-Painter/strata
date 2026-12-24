@@ -213,7 +213,8 @@ for (const pr of demo.github.prs) {
 // The verify bot's own open PRs, for the Your PRs page and its Merge buttons:
 // #12 → #13, both approved by a person with passing CI, so the stack can
 // merge; #14 alone, also ready; #15 still waits for a review; #16 is a draft;
-// #17 looks ready, but the branch rule's required check "CI success" never ran on it.
+// #17 looks ready, but the branch rule's required check "CI success" never ran on it;
+// #18 had maya's comments, all resolved now, so it waits on a re-request.
 const own = { author: { login: "verify-bot" } };
 const approvedByMaya = reviewers(reviewer("maya", "APPROVED"));
 const h12 = await remote.write(
@@ -241,6 +242,11 @@ const h17 = await remote.write(
   { "app/forecast/labels.py": lines("BUILT_IN = 'Amount (CRM)'") },
   "main",
 );
+const h18 = await remote.write(
+  "b18",
+  { "app/mcp/forecasting.py": lines("TOOLS = ['set_quota', 'set_seats']") },
+  "main",
+);
 const h16 = await remote.write(
   "b16",
   { "web/charts/README.md": lines("# Charts", "", "Trying a new chart library.") },
@@ -253,6 +259,7 @@ for (const [n, oid] of [
   [15, h15],
   [16, h16],
   [17, h17],
+  [18, h18],
 ] as const) {
   await remote.holdPr(n, oid);
 }
@@ -320,6 +327,19 @@ demo.github.prs.push(
     deletions: 0,
     reviewers: approvedByMaya,
     updatedAt: "2026-10-01T00:35:00Z",
+  }),
+);
+demo.github.prs.push(
+  prNode(18, h18, {
+    ...talk(1, [2, 1], []),
+    ...own,
+    title: "Let admins configure forecasting from MCP",
+    reviewDecision: "REVIEW_REQUIRED",
+    commits: rollup("SUCCESS"),
+    additions: 1,
+    deletions: 0,
+    reviewers: reviewers(reviewer("maya", "COMMENTED"), reviewer("review-bot", "COMMENTED", true)),
+    updatedAt: "2026-10-01T00:36:00Z",
   }),
 );
 // GitHub blocks #17: the rule wants "CI success", and only "build" ran.

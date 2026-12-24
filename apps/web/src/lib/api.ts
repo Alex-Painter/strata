@@ -139,6 +139,12 @@ export const api = {
   /** Merges your own PRs on GitHub, bottom first. */
   merge: (repo: string, body: MergeRequest) =>
     request<MergeResponse>(`/api/repos/${repoPath(repo)}/merge`, post(body)),
+  /** Re-requests a review of your PR from people who reviewed it. It notifies them. */
+  requestReview: (repo: string, number: number, logins: string[]) =>
+    request<{ ok: true }>(
+      `/api/repos/${repoPath(repo)}/prs/${number}/request-review`,
+      post({ logins }),
+    ),
   changes: () => request<ChangeSummary[]>("/api/changes"),
   /** Where the search for PRs assigned to you stands. */
   assigned: () => request<AssignedStatus>("/api/assigned"),

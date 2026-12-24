@@ -32,7 +32,14 @@ function setup() {
   const github: FakeGitHub = fakeGitHub(
     "acme/app",
     [
-      prNode(1, oid(1), { author: { login: "alex" } }),
+      prNode(1, oid(1), {
+        author: { login: "alex" },
+        reviewers: {
+          nodes: [
+            { state: "COMMENTED", author: { __typename: "User", login: "maya", avatarUrl: null } },
+          ],
+        },
+      }),
       prNode(2, oid(2), { author: { login: "alex" }, baseRefName: "b1" }),
     ],
     { viewer: "alex" },
@@ -58,7 +65,13 @@ function setup() {
       body: JSON.stringify(body),
     });
   const writes = () => github.calls.filter((c) => c.query === "merge" || c.query === "retarget");
-  return { github, merge, writes };
+  const reRequest = (body: unknown, headers: Record<string, string> = {}) =>
+    app.request("/api/repos/acme/app/prs/1/request-review", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN, ...headers },
+      body: JSON.stringify(body),
+    });
+  return { github, merge, writes, reRequest };
 }
 
 describe("POST /api/repos/:owner/:name/merge", () => {
@@ -97,5 +110,18 @@ describe("POST /api/repos/:owner/:name/merge", () => {
     expect((await merge({ prs: [] })).status).toBe(400);
     expect((await merge({ prs: [...prs, ...prs] })).status).toBe(400);
     expect(writes()).toEqual([]);
+  });
+});
+
+describe("POST /api/repos/:owner/:name/prs/:number/request-review", () => {
+  it("re-requests a review from someone who reviewed, only from Strata's page", async () => {
+    const { github, reRequest } = setup();
+    expect((await reRequest({ logins: ["maya"] }, { origin: "https://evil.example" })).status).toBe(
+      403,
+    );
+    expect((await reRequest({ logins: ["sam"] })).status).toBe(409);
+    expect(github.calls.some((c) => c.query === "request-reviews")).toBe(false);
+    expect((await reRequest({ logins: ["maya"] })).status).toBe(200);
+    expect(github.requests[1]?.reviewers).toEqual(["maya"]);
   });
 });

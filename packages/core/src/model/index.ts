@@ -15,5 +15,6 @@ export * from "./merge.js";
 export * from "./report.js";
 export * from "./review.js";
 export * from "./review-run.js";
+export * from "./review-stage.js";
 export * from "./stack.js";
 export * from "./verification.js";

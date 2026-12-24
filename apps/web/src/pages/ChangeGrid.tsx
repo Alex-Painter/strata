@@ -1,5 +1,5 @@
 import type { PathPr, PrReviewer } from "@strata/core/model";
-import { personApproved } from "@strata/core/model";
+import { personApproved, type ReviewStageKind, reviewStage } from "@strata/core/model";
 import { type CSSProperties, type MouseEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Icon, type IconName } from "../components/Icon";
@@ -323,6 +323,9 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
   const mine = isMine(row, pr);
   const done = pr.state !== "open";
   const missing = missingOf(row, pr);
+  // On Your PRs: where your PR is in review, and whose move is next.
+  const yours = row.merge?.prs.get(pr.number);
+  const stage = yours && !done ? reviewStage(yours) : null;
   // "Yours" only where it tells you something: in a stack with other authors.
   const marked = mine && !done && (row.mineKind !== "yours" || authorsOf(row).length > 1);
   const author = pr.author && !(row.mineKind === "yours" && mine) ? pr.author : null;
@@ -363,6 +366,24 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
       <ul className="flex flex-col gap-2 text-muted empty:hidden">
         {done ? (
           <Check icon={<Dot color={kind.color} />}>{kind.label}</Check>
+        ) : stage ? (
+          <Check
+            icon={
+              <span
+                role="img"
+                aria-label={STAGE_ICON[stage.kind].name}
+                className="flex"
+                style={{ color: STAGE_ICON[stage.kind].color }}
+              >
+                <Icon name={STAGE_ICON[stage.kind].icon} />
+              </span>
+            }
+          >
+            <span className="truncate" title={stage.next}>
+              {stage.label}
+            </span>
+            <Reviewers reviewers={pr.reviewers ?? []} />
+          </Check>
         ) : review ? (
           <Check
             icon={
@@ -410,6 +431,9 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
           <span className="shrink-0 rounded bg-accent-soft px-2 py-0.5 font-medium text-[12px] text-accent">
             {mineWords(row).long}
           </span>
+        )}
+        {row.merge && stage && stage.rerequest.length > 0 && (
+          <ReRequest merge={row.merge} pr={pr.number} logins={stage.rerequest} />
         )}
         {row.merge?.plan.single === pr.number && <MergeOne merge={row.merge} pr={pr.number} />}
       </div>
@@ -611,6 +635,39 @@ export function MergeButton({
     >
       {sending ? <Spinner /> : <Icon name="merge" />}
       {sending ? "Merging…" : armed ? confirm : label}
+    </button>
+  );
+}
+
+/** The icon for each review stage; its name is what screen readers say. */
+const STAGE_ICON: Record<ReviewStageKind, { icon: IconName; color: string; name: string }> = {
+  approved: { icon: "check", color: "var(--add)", name: "Approved by a person" },
+  changes: { icon: "x", color: "var(--del)", name: "Changes requested" },
+  comments: { icon: "comment", color: "var(--chg)", name: "Open review threads" },
+  addressed: { icon: "comment", color: "var(--accent)", name: "Comments addressed" },
+  "re-requested": { icon: "person-wait", color: "var(--chg)", name: "Waits for a person's review" },
+  waiting: { icon: "person-wait", color: "var(--chg)", name: "Waits for a person's review" },
+  "no-reviewer": { icon: "person-wait", color: "var(--fg-3)", name: "No reviewer asked" },
+};
+
+/**
+ * Re-request a review from the people who reviewed it. One press sends it,
+ * as on GitHub; it notifies them.
+ */
+function ReRequest({ merge, pr, logins }: { merge: RowMerge; pr: number; logins: string[] }) {
+  const sending = merge.reRequesting === pr;
+  return (
+    <button
+      type="button"
+      className="btn sm h-7 shrink-0 px-2.5 text-[13px]"
+      title={`Ask ${logins.join(", ")} to review #${pr} again. GitHub notifies them.`}
+      disabled={merge.reRequesting !== null}
+      aria-busy={sending || undefined}
+      style={sending ? { cursor: "progress" } : undefined}
+      onClick={() => merge.onReRequest(pr, logins)}
+    >
+      {sending ? <Spinner /> : null}
+      {sending ? "Re-requesting…" : "Re-request review"}
     </button>
   );
 }

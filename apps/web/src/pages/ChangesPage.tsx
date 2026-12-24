@@ -10,7 +10,10 @@ import {
   type MergePlan,
   mergePlan,
   type PathPr,
+  type ReviewStage,
+  type ReviewStageKind,
   type RunStatus,
+  reviewStage,
   type StackSummary,
   type StacksResponse,
   waitsOnYou,
@@ -452,6 +455,24 @@ function YourPrs({ repos, errors }: { repos: YourRepo[]; errors: string[] }) {
     }
   };
 
+  const [reRequesting, setReRequesting] = useState<{ key: string; number: number } | null>(null);
+  const reRequest = async (key: string, repo: string, number: number, logins: string[]) => {
+    if (reRequesting) return;
+    setReRequesting({ key, number });
+    setMergeErrors(({ [key]: _, ...rest }) => rest);
+    try {
+      await api.requestReview(repo, number, logins);
+    } catch (error) {
+      setMergeErrors((all) => ({
+        ...all,
+        [key]: error instanceof Error ? error.message : String(error),
+      }));
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ["authored", repo] });
+      setReRequesting(null);
+    }
+  };
+
   const waitingFor = repos.filter((r) => !r.rows).map((r) => r.repo);
   const rows = repos.flatMap((r) =>
     (r.rows ?? []).flatMap((row): Row[] => {
@@ -461,6 +482,8 @@ function YourPrs({ repos, errors }: { repos: YourRepo[]; errors: string[] }) {
         busy: merging !== null,
         error: mergeErrors[base.key] ?? null,
         onMerge: (prs) => void merge(base.key, r.repo, prs),
+        onReRequest: (n, logins) => void reRequest(base.key, r.repo, n, logins),
+        reRequesting: reRequesting?.key === base.key ? reRequesting.number : null,
       });
     }),
   );
@@ -569,11 +592,15 @@ function withMerge(
   ) {
     return [];
   }
+  // Where the lowest open PR of yours is in review, for the row's status.
+  const lowest = path.find((pr) => pr.state === "open" && repo.authored.has(pr.number));
+  const authoredLowest = lowest && repo.authored.get(lowest.number);
+  const stage = authoredLowest ? reviewStage(authoredLowest) : null;
   return [
     {
       ...row,
       prs: fresh,
-      status: mergeStatus(plan, reviewStatus(fresh, { waiting: false, reviewed: false })),
+      status: mergeStatus(plan, reviewStatus(fresh, { waiting: false, reviewed: false }), stage),
       merge: { ...action, plan, prs: repo.authored },
     },
   ];
@@ -595,7 +622,22 @@ const MERGE_STATUS: Partial<Record<MergeBlock["kind"], { kind: ReviewStatusKind;
     blocked: { kind: "needs-review", label: "Blocked by a branch rule" },
   };
 
-function mergeStatus(plan: MergePlan, found: ReviewStatus | null): ReviewStatus | null {
+/** Whose move it is at each review stage: yours (blue) or a reviewer's (grey). */
+const STAGE_STATUS: Record<ReviewStageKind, ReviewStatusKind> = {
+  approved: "ready",
+  changes: "needs-you",
+  comments: "needs-you",
+  addressed: "needs-you",
+  "re-requested": "needs-review",
+  waiting: "needs-review",
+  "no-reviewer": "needs-you",
+};
+
+function mergeStatus(
+  plan: MergePlan,
+  found: ReviewStatus | null,
+  stage: ReviewStage | null = null,
+): ReviewStatus | null {
   const why = plan.block?.message ?? plan.stackBlock;
   if (!found && plan.group !== "ready" && !why) return null;
   const status = found ?? { kind: "needs-review", label: "", detail: "", lines: [] };
@@ -603,6 +645,15 @@ function mergeStatus(plan: MergePlan, found: ReviewStatus | null): ReviewStatus 
   const own = plan.block?.kind === "checks-missing" ? "" : status.detail;
   const detail = [why, own].filter(Boolean).join("\n");
   if (plan.group === "ready") return { ...status, kind: "ready", label: "Ready to merge", detail };
+  // Held up in review: say where, and what comes next.
+  if (stage && (plan.block?.kind === "needs-review" || plan.block?.kind === "changes-requested")) {
+    return {
+      ...status,
+      kind: STAGE_STATUS[stage.kind],
+      label: stage.label,
+      detail: [stage.next, status.detail].filter(Boolean).join("\n"),
+    };
+  }
   const mapped = plan.block && MERGE_STATUS[plan.block.kind];
   if (mapped) return { ...status, ...mapped, detail };
   return found && { ...found, detail };
@@ -734,8 +785,12 @@ export interface RowMerge {
   sending: number[];
   /** True while any merge on the page runs. */
   busy: boolean;
-  /** What went wrong with this row's last merge. */
+  /** What went wrong with this row's last merge or re-request. */
   error: string | null;
+  /** Presses Re-request on a PR's box: people to ask to review it again. */
+  onReRequest: (pr: number, logins: string[]) => void;
+  /** The PR of this row whose re-request is being sent. */
+  reRequesting: number | null;
 }
 
 /** The place, with only the PRs that ask for you marked as yours. */

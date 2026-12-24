@@ -15,6 +15,7 @@ import { loadPrIndex, readCachedPrIndex, splitRepo } from "./github/pr-index.js"
 import { readPrStatus } from "./github/pr-status.js";
 import { readPrTexts } from "./github/pr-text.js";
 import { readPrThreads } from "./github/pr-threads.js";
+import { requestReview } from "./github/request-review.js";
 import { approvePr, readLivePr, submitReview } from "./github/reviews.js";
 import { createLlmLayerJudge, type LayerJudge } from "./layers/judge.js";
 import { type AskJson, cachedAsk, createLlm, type LlmSettings, tagUsage } from "./llm.js";
@@ -76,6 +77,9 @@ export const createEngine: CreateEngine = (config) => {
     },
     mergePrs(repo, prs) {
       return mergePrs(githubPort(config), repo, prs);
+    },
+    requestReview(repo, number, logins) {
+      return requestReview(githubPort(config), repo, number, logins);
     },
     approvePr(read, commitOid) {
       return approvePr(githubPort(config), read.nodeId, commitOid);

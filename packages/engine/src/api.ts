@@ -237,6 +237,12 @@ export interface Engine {
    */
   mergePrs(repo: string, prs: { number: number; headOid: string }[]): Promise<MergeResult[]>;
   /**
+   * Re-requests a review of the token's user's own PR from people who
+   * reviewed it before. Throws ReviewRequestRefused, having sent nothing, when
+   * it does not fit. It notifies them: only call it when a person pressed it.
+   */
+  requestReview(repo: string, number: number, logins: string[]): Promise<void>;
+  /**
    * Submits an approving review of `commitOid` as the token's user. Only call
    * it when a person asked for this approval.
    */
