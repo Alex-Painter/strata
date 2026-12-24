@@ -10,7 +10,13 @@ import {
   VIEWER_QUERY,
   type ViewerPage,
 } from "../github/assigned.js";
-import { AUTHORED_QUERY, type AuthoredNode, type AuthoredPage } from "../github/authored.js";
+import {
+  AUTHORED_QUERY,
+  type AuthoredNode,
+  type AuthoredPage,
+  REQUIRED_CHECKS_QUERY,
+  type RequiredChecksPage,
+} from "../github/authored.js";
 import {
   PR_PAGE_QUERY,
   PR_TIMELINE_QUERY,
@@ -57,6 +63,7 @@ export interface FakeGitHub extends GitHubPort {
       | "text"
       | "threads"
       | "merge-read"
+      | "required-checks"
       | "retarget"
       | "merge";
     variables: Record<string, unknown>;
@@ -80,6 +87,12 @@ export interface FakeGitHub extends GitHubPort {
   mergeable: Record<number, "MERGEABLE" | "CONFLICTING" | "UNKNOWN">;
   /** An error GitHub gives for a merge of the PR, such as a branch rule. */
   refuseMerge: Record<number, string>;
+  /** GitHub's `mergeStateStatus` by PR number; CLEAN when not given. */
+  mergeState: Record<number, NonNullable<AuthoredNode["mergeStateStatus"]>>;
+  /** Check names the base branch's rules require. */
+  requiredChecks: string[];
+  /** Checks on each PR's head commit, by PR number. */
+  checkRuns: Record<number, { name: string; conclusion: string | null }[]>;
   /** Runs on each merge the fake accepts, and gives the merge commit, such as a real squash in a repo. */
   onMerge?: (pr: PrNode, trunk: string) => Promise<string>;
 }
@@ -127,6 +140,9 @@ export function fakeGitHub(
     refuseApproval: {},
     mergeable: {},
     refuseMerge: {},
+    mergeState: {},
+    requiredChecks: [],
+    checkRuns: {},
     replies: {},
     comments: {},
     async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
@@ -184,6 +200,50 @@ export function fakeGitHub(
                     : null,
                 }
               : null,
+        };
+        return page as T;
+      }
+      if (query === REQUIRED_CHECKS_QUERY) {
+        fake.calls.push({ query: "required-checks", variables });
+        const node = fake.prs.find((pr) => pr.number === variables.number);
+        const page: RequiredChecksPage = {
+          repository: {
+            pullRequest: node
+              ? {
+                  baseRef: {
+                    branchProtectionRule: null,
+                    rules: {
+                      nodes: [
+                        {
+                          parameters: {
+                            __typename: "RequiredStatusChecksParameters",
+                            requiredStatusChecks: fake.requiredChecks.map((context) => ({
+                              context,
+                            })),
+                          },
+                        },
+                      ],
+                    },
+                  },
+                  commits: {
+                    nodes: [
+                      {
+                        commit: {
+                          statusCheckRollup: {
+                            contexts: {
+                              nodes: (fake.checkRuns[node.number] ?? []).map((c) => ({
+                                __typename: "CheckRun" as const,
+                                ...c,
+                              })),
+                            },
+                          },
+                        },
+                      },
+                    ],
+                  },
+                }
+              : null,
+          },
         };
         return page as T;
       }
@@ -340,6 +400,19 @@ async function merge(
   }
   if ((fake.mergeable[pr.number] ?? "MERGEABLE") !== "MERGEABLE") {
     throw new GitHubError("Pull request is not mergeable.");
+  }
+  if (fake.mergeState[pr.number] === "BLOCKED") {
+    const passed = new Set(
+      (fake.checkRuns[pr.number] ?? [])
+        .filter((c) => c.conclusion === "SUCCESS")
+        .map((c) => c.name),
+    );
+    const missing = fake.requiredChecks.find((c) => !passed.has(c));
+    throw new GitHubError(
+      missing
+        ? `Repository rule violations found\n\nRequired status check "${missing}" is expected.`
+        : "Repository rule violations found",
+    );
   }
   const refused = fake.refuseMerge[pr.number];
   if (refused) throw new GitHubError(refused);
@@ -538,6 +611,7 @@ function authoredSearch(
     headRefName: pr.headRefName,
     baseRefName: pr.baseRefName,
     mergeable: fake.mergeable[pr.number] ?? "MERGEABLE",
+    mergeStateStatus: fake.mergeState[pr.number] ?? "CLEAN",
     author: pr.author,
     repository: { nameWithOwner: repo, defaultBranchRef: { name: trunk } },
     reviewDecision: pr.reviewDecision,

@@ -246,7 +246,30 @@ export interface PrMergeInfo {
   onTrunk: boolean;
   /** GitHub's `mergeable`: whether the branch merges into its base without conflicts. */
   mergeable: "mergeable" | "conflicting" | "unknown";
+  /**
+   * GitHub's `mergeStateStatus`: what its own merge button says, branch
+   * rules and required checks included. Missing on PRs read before Strata
+   * asked for it.
+   */
+  state?: MergeState;
+  /**
+   * Required checks that have not passed on the head commit: missing, still
+   * running or failed. Read only for a blocked PR; missing when GitHub did not
+   * give the rules.
+   */
+  missingChecks?: string[];
 }
+
+/** GitHub's `mergeStateStatus`, lower case. */
+export type MergeState =
+  | "clean"
+  | "unstable"
+  | "has-hooks"
+  | "blocked"
+  | "behind"
+  | "dirty"
+  | "draft"
+  | "unknown";
 
 /** POST /api/repos/:owner/:name/merge: PRs to merge, bottom first. */
 export interface MergeRequest {

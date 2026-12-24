@@ -158,7 +158,7 @@ export async function mergePrs(
       results.push({
         number: node.number,
         ok: false,
-        error: `GitHub did not merge #${node.number}. ${error.message}`,
+        error: mergeRefusal(node, error.message),
       });
       break;
     }
@@ -186,4 +186,44 @@ async function mergeWithRetry(
       await sleep(1500 * (attempt + 1));
     }
   }
+}
+
+/**
+ * GitHub's refusal as a plain sentence. GitHub's own words stay after it
+ * when Strata does not know the case.
+ */
+export function mergeRefusal(
+  node: Pick<MergeReadNode, "number" | "baseRefName">,
+  raw: string,
+): string {
+  const n = `#${node.number}`;
+  const message = raw.replace(/^GitHub GraphQL:\s*/, "").trim();
+  const checks = [
+    ...message.matchAll(
+      /Required status checks? "([^"]+)" (?:is|are) (expected|failing|in progress|pending)/gi,
+    ),
+  ];
+  if (checks.length > 0) {
+    const names = [...new Set(checks.map((m) => `"${m[1]}"`))].join(", ");
+    const one = checks.length === 1;
+    const state = checks[0]?.[2]?.toLowerCase();
+    const why =
+      state === "expected"
+        ? `${one ? "has" : "have"} not reported on its latest commit`
+        : state === "failing"
+          ? `${one ? "is" : "are"} failing`
+          : `${one ? "is" : "are"} still running`;
+    return `GitHub did not merge ${n}: the required ${one ? "check" : "checks"} ${names} ${why}.`;
+  }
+  if (/out of date|up to date|behind/i.test(message)) {
+    return `GitHub did not merge ${n}: it is behind ${node.baseRefName}. Update the branch on GitHub, then merge again.`;
+  }
+  if (/approving review|review is required|reviews? required/i.test(message)) {
+    return `GitHub did not merge ${n}: a branch rule wants more approving reviews.`;
+  }
+  if (/conversation|unresolved/i.test(message)) {
+    return `GitHub did not merge ${n}: a branch rule wants every review thread resolved.`;
+  }
+  const clean = message.replace(/^Repository rule violations found\s*/i, "").trim();
+  return `GitHub did not merge ${n}. ${clean || message}`;
 }

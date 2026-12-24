@@ -49,6 +49,34 @@ describe("mergeBlock", () => {
     );
   });
 
+  it("follows GitHub's merge state, branch rules included", () => {
+    const withState = (fields: Partial<NonNullable<AuthoredPr["merge"]>>) => {
+      const p = pr(1);
+      if (p.merge) Object.assign(p.merge, fields);
+      return p;
+    };
+    expect(mergeBlock(withState({ state: "clean" }))).toBeNull();
+    expect(mergeBlock(withState({ state: "unstable" }))).toBeNull();
+    expect(mergeBlock(withState({ state: "blocked", missingChecks: ["CI success"] }))).toEqual({
+      kind: "checks-missing",
+      message:
+        '#1 needs the required check "CI success" to pass on its latest commit. It has not passed yet.',
+    });
+    expect(mergeBlock(withState({ state: "blocked" }))?.kind).toBe("blocked");
+    expect(mergeBlock(withState({ state: "behind" }))?.message).toBe(
+      "#1 is behind main, and a branch rule wants it up to date. Update the branch on GitHub.",
+    );
+    // A blocked PR is Open, not Ready to merge.
+    const blocked = withState({ state: "blocked", missingChecks: ["CI success"] });
+    expect(mergePlan([blocked], yours(blocked)).group).toBe("open");
+    // A stack with a blocked PR above cannot merge as a whole.
+    const top = pr(2);
+    if (top.merge) Object.assign(top.merge, { state: "blocked", missingChecks: ["CI success"] });
+    const plan = mergePlan([pr(1), top], yours(pr(1), top));
+    expect(plan.stack).toBeNull();
+    expect(plan.stackBlock).toContain('"CI success"');
+  });
+
   it("does not count a bot's approval", () => {
     expect(
       mergeBlock(

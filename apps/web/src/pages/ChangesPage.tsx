@@ -590,13 +590,18 @@ const MERGE_STATUS: Partial<Record<MergeBlock["kind"], { kind: ReviewStatusKind;
     conflicts: { kind: "checks-failed", label: "Merge conflicts" },
     checking: { kind: "needs-review", label: "Checking for conflicts" },
     "not-on-trunk": { kind: "needs-review", label: "Waits for the PR below" },
+    "checks-missing": { kind: "needs-review", label: "Required check missing" },
+    behind: { kind: "needs-review", label: "Branch out of date" },
+    blocked: { kind: "needs-review", label: "Blocked by a branch rule" },
   };
 
 function mergeStatus(plan: MergePlan, found: ReviewStatus | null): ReviewStatus | null {
   const why = plan.block?.message ?? plan.stackBlock;
   if (!found && plan.group !== "ready" && !why) return null;
   const status = found ?? { kind: "needs-review", label: "", detail: "", lines: [] };
-  const detail = [why, status.detail].filter(Boolean).join("\n");
+  // "Its checks passed" would contradict a required check that has not.
+  const own = plan.block?.kind === "checks-missing" ? "" : status.detail;
+  const detail = [why, own].filter(Boolean).join("\n");
   if (plan.group === "ready") return { ...status, kind: "ready", label: "Ready to merge", detail };
   const mapped = plan.block && MERGE_STATUS[plan.block.kind];
   if (mapped) return { ...status, ...mapped, detail };

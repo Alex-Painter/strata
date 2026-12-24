@@ -150,9 +150,18 @@ function isMine(row: Row, pr: PathPr): boolean {
   return row.place?.numbers.includes(pr.number) ?? false;
 }
 
+/** Required checks that GitHub still waits for on an open PR of yours. */
+function missingOf(row: Row, pr: PathPr): string[] {
+  if (pr.state !== "open") return [];
+  return row.merge?.prs.get(pr.number)?.merge?.missingChecks ?? [];
+}
+
 /** A short hover text with every fact the box shows. */
 function boxTitle(row: Row, pr: PathPr): string {
-  const checks = checksOf(pr);
+  const missing = missingOf(row, pr);
+  const checks = missing.length
+    ? { label: `required ${missing.map((c) => `"${c}"`).join(", ")} not passed` }
+    : checksOf(pr);
   return [
     `#${pr.number}${pr.title ? ` ${pr.title}` : ""}`,
     PR_KIND[prKind(pr)].label,
@@ -313,6 +322,7 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
   const checks = checksOf(pr);
   const mine = isMine(row, pr);
   const done = pr.state !== "open";
+  const missing = missingOf(row, pr);
   // "Yours" only where it tells you something: in a stack with other authors.
   const marked = mine && !done && (row.mineKind !== "yours" || authorsOf(row).length > 1);
   const author = pr.author && !(row.mineKind === "yours" && mine) ? pr.author : null;
@@ -322,7 +332,10 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
       className={`flex flex-col gap-3 rounded-lg border bg-raised px-4 pt-3.5 pb-3.5 text-[13px] ${
         mine ? "border-accent-line" : "border-line"
       } ${pr.draft ? "border-dashed" : ""} ${done ? "opacity-60" : ""}`}
-      style={{ width: LANE_BOX, boxShadow: `inset 3px 0 0 ${kind.color}` }}
+      style={{
+        width: LANE_BOX,
+        boxShadow: `inset 3px 0 0 ${missing.length ? "var(--chg)" : kind.color}`,
+      }}
     >
       <div className="flex items-start gap-2">
         <span className="pt-px font-mono text-muted">
@@ -371,11 +384,22 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
             <Reviewers reviewers={pr.reviewers} />
           </Check>
         ) : null}
-        {checks && (
+        {/* A required check that has not passed outranks the checks that did. */}
+        {checks && missing.length === 0 && (
           <Check icon={<Dot color={checks.color} />}>
             <span className="truncate">{checks.label}</span>
           </Check>
         )}
+        {missing.map((name) => (
+          <Check key={name} icon={<Dot color="var(--chg)" />}>
+            <span
+              className="truncate"
+              title={`GitHub requires "${name}" to pass on the latest commit`}
+            >
+              Required “{name}” has not passed
+            </span>
+          </Check>
+        ))}
         <Comments comments={pr.comments} />
       </ul>
       <div className="flex min-h-8 min-w-0 items-center gap-2.5 border-line border-t pt-3 text-muted">

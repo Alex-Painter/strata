@@ -21,7 +21,10 @@ export interface MergeBlock {
     | "conflicts"
     | "checking"
     | "not-yours"
-    | "not-on-trunk";
+    | "not-on-trunk"
+    | "checks-missing"
+    | "behind"
+    | "blocked";
   message: string;
 }
 
@@ -43,6 +46,27 @@ export function mergeBlock(pr: PathPr & { merge?: AuthoredPr["merge"] }): MergeB
   if (pr.merge.mergeable === "conflicting") return block("conflicts", `${n} has merge conflicts.`);
   if (pr.merge.mergeable === "unknown") {
     return block("checking", `GitHub is still checking ${n} for conflicts.`);
+  }
+  // GitHub's own verdict, branch rules included: only clean ones merge.
+  const { state, missingChecks } = pr.merge;
+  if (state === "behind") {
+    return block(
+      "behind",
+      `${n} is behind ${pr.merge.baseRef}, and a branch rule wants it up to date. Update the branch on GitHub.`,
+    );
+  }
+  if (state === "blocked" || state === "unknown") {
+    if (missingChecks && missingChecks.length > 0) {
+      const names = missingChecks.map((c) => `"${c}"`).join(", ");
+      const one = missingChecks.length === 1;
+      return block(
+        "checks-missing",
+        `${n} needs the required ${one ? "check" : "checks"} ${names} to pass on its latest commit. ${one ? "It has" : "They have"} not passed yet.`,
+      );
+    }
+    if (state === "blocked") {
+      return block("blocked", `A branch rule blocks ${n}. Open it on GitHub to see which.`);
+    }
   }
   return null;
 }

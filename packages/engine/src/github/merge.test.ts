@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeGitHub, prNode } from "../testing/fake-github.js";
-import { MergeRefused, mergePrs } from "./merge.js";
+import { MergeRefused, mergePrs, mergeRefusal } from "./merge.js";
 
 const oid = (n: number) => String(n).repeat(40).slice(0, 40);
 const mine = { author: { login: "alex" } };
@@ -62,7 +62,8 @@ describe("mergePrs", () => {
       {
         number: 2,
         ok: false,
-        error: 'GitHub did not merge #2. Required status check "ci" is expected.',
+        error:
+          'GitHub did not merge #2: the required check "ci" has not reported on its latest commit.',
       },
     ]);
     expect(github.calls.filter((c) => c.query === "merge")).toHaveLength(5);
@@ -87,5 +88,28 @@ describe("mergePrs", () => {
       expect((error as Error).message).toContain(message);
       expect(github.calls.some((c) => c.query === "merge" || c.query === "retarget")).toBe(false);
     }
+  });
+});
+
+describe("mergeRefusal", () => {
+  const node = { number: 7, baseRefName: "main" };
+  it("turns GitHub's branch-rule refusals into a plain sentence", () => {
+    expect(
+      mergeRefusal(
+        node,
+        'GitHub GraphQL: Repository rule violations found Required status check "CI success" is expected.',
+      ),
+    ).toBe(
+      'GitHub did not merge #7: the required check "CI success" has not reported on its latest commit.',
+    );
+    expect(mergeRefusal(node, 'Required status check "test" is failing.')).toBe(
+      'GitHub did not merge #7: the required check "test" is failing.',
+    );
+    expect(mergeRefusal(node, "GitHub GraphQL: Head branch is out of date")).toBe(
+      "GitHub did not merge #7: it is behind main. Update the branch on GitHub, then merge again.",
+    );
+    expect(mergeRefusal(node, "GitHub GraphQL: Base branch was modified.")).toBe(
+      "GitHub did not merge #7. Base branch was modified.",
+    );
   });
 });

@@ -50,6 +50,28 @@ describe("findAuthored", () => {
     );
   });
 
+  it("names the required checks that GitHub still waits for on a blocked PR", async () => {
+    const github = fakeGitHub("acme/app", [
+      prNode(7, "h7", {
+        author: { login: "alex" },
+        reviewDecision: "APPROVED",
+        commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] },
+      }),
+      prNode(8, "h8", { author: { login: "alex" }, reviewDecision: "APPROVED" }),
+    ]);
+    github.viewer = "alex";
+    github.mergeState[7] = "BLOCKED";
+    github.requiredChecks = ["CI success", "build"];
+    github.checkRuns[7] = [{ name: "build", conclusion: "SUCCESS" }];
+    const { prs } = await findAuthored(github, "acme/app");
+    const seven = prs.find((p) => p.number === 7);
+    expect(seven?.merge?.state).toBe("blocked");
+    expect(seven?.merge?.missingChecks).toEqual(["CI success"]);
+    // Only the blocked PR costs a second request.
+    expect(github.calls.filter((c) => c.query === "required-checks")).toHaveLength(1);
+    expect(prs.find((p) => p.number === 8)?.merge?.state).toBe("clean");
+  });
+
   it("returns no PRs when you opened none", async () => {
     const github = fakeGitHub("acme/app", [prNode(1, oid(1))], { viewer: "alex" });
     expect((await findAuthored(github, "acme/app")).prs).toEqual([]);

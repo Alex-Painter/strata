@@ -212,7 +212,8 @@ for (const pr of demo.github.prs) {
 
 // The verify bot's own open PRs, for the Your PRs page and its Merge buttons:
 // #12 → #13, both approved by a person with passing CI, so the stack can
-// merge; #14 alone, also ready; #15 still waits for a review; #16 is a draft.
+// merge; #14 alone, also ready; #15 still waits for a review; #16 is a draft;
+// #17 looks ready, but the branch rule's required check "CI success" never ran on it.
 const own = { author: { login: "verify-bot" } };
 const approvedByMaya = reviewers(reviewer("maya", "APPROVED"));
 const h12 = await remote.write(
@@ -235,6 +236,11 @@ const h15 = await remote.write(
   { "app/jobs/forecast_job.py": lines("NAME = 'forecast-nightly'") },
   "main",
 );
+const h17 = await remote.write(
+  "b17",
+  { "app/forecast/labels.py": lines("BUILT_IN = 'Amount (CRM)'") },
+  "main",
+);
 const h16 = await remote.write(
   "b16",
   { "web/charts/README.md": lines("# Charts", "", "Trying a new chart library.") },
@@ -246,6 +252,7 @@ for (const [n, oid] of [
   [14, h14],
   [15, h15],
   [16, h16],
+  [17, h17],
 ] as const) {
   await remote.holdPr(n, oid);
 }
@@ -304,7 +311,21 @@ demo.github.prs.push(
     reviewers: reviewers(),
     updatedAt: "2026-10-01T00:34:00Z",
   }),
+  prNode(17, h17, {
+    ...own,
+    title: "Label the built-in amount like the CRM field it reads",
+    reviewDecision: "APPROVED",
+    commits: rollup("SUCCESS"),
+    additions: 1,
+    deletions: 0,
+    reviewers: approvedByMaya,
+    updatedAt: "2026-10-01T00:35:00Z",
+  }),
 );
+// GitHub blocks #17: the rule wants "CI success", and only "build" ran.
+demo.github.mergeState[17] = "BLOCKED";
+demo.github.requiredChecks = ["CI success"];
+demo.github.checkRuns[17] = [{ name: "build", conclusion: "SUCCESS" }];
 // A merge through the fake squashes the branch onto main, as GitHub does.
 demo.github.onMerge = (pr, trunk) => remote.squashMerge(pr.headRefName, trunk);
 
