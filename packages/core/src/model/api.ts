@@ -227,7 +227,40 @@ export interface AssignedStatus {
 }
 
 /** One open PR that you opened, for the list of your own PRs and stacks. */
-export type AuthoredPr = PathPr & Pick<StackPrSummary, "title" | "url" | "updatedAt">;
+export type AuthoredPr = PathPr &
+  Pick<StackPrSummary, "title" | "url" | "updatedAt"> & {
+    /** What a merge needs to know; missing from PRs read before Strata kept it. */
+    merge?: PrMergeInfo;
+  };
+
+/** A PR's branches and whether GitHub can merge it, from the list of your PRs. */
+export interface PrMergeInfo {
+  /** The head commit the page saw; a merge names it, so new commits stop it. */
+  headOid: string;
+  baseRef: string;
+  headRef: string;
+  /** True when the PR targets the repo's default branch. */
+  onTrunk: boolean;
+  /** GitHub's `mergeable`: whether the branch merges into its base without conflicts. */
+  mergeable: "mergeable" | "conflicting" | "unknown";
+}
+
+/** POST /api/repos/:owner/:name/merge: PRs to merge, bottom first. */
+export interface MergeRequest {
+  prs: { number: number; headOid: string }[];
+}
+
+export interface MergeResult {
+  number: number;
+  ok: boolean;
+  /** GitHub's page of the merged PR. */
+  url?: string;
+  error?: string;
+}
+
+export interface MergeResponse {
+  results: MergeResult[];
+}
 
 /** GET /api/repos/:owner/:name/authored: your open PRs in the repo, newest update first. */
 export interface AuthoredResponse {

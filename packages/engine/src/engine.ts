@@ -9,6 +9,7 @@ import { RepoCache } from "./git/cache.js";
 import { git } from "./git/run.js";
 import { findAssigned } from "./github/assigned.js";
 import { findAuthored } from "./github/authored.js";
+import { mergePrs } from "./github/merge.js";
 import { createGitHubPort, GitHubError, type GitHubPort } from "./github/port.js";
 import { loadPrIndex, splitRepo } from "./github/pr-index.js";
 import { readPrStatus } from "./github/pr-status.js";
@@ -72,6 +73,9 @@ export const createEngine: CreateEngine = (config) => {
     },
     readPr(repo, number) {
       return readLivePr(githubPort(config), repo, number);
+    },
+    mergePrs(repo, prs) {
+      return mergePrs(githubPort(config), repo, prs);
     },
     approvePr(read, commitOid) {
       return approvePr(githubPort(config), read.nodeId, commitOid);

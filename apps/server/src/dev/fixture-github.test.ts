@@ -82,6 +82,8 @@ describe("the fixture GitHub", () => {
         [5, 7],
       ],
       [[1, 2, 3]],
+      // The verify bot's own stack, for Your PRs.
+      [[12, 13]],
     ]);
     expect(stacks[0]?.prs.map((pr) => [pr.number, pr.link, pr.review, pr.checks])).toEqual([
       [9, null, "approved", "success"],

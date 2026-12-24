@@ -23,6 +23,7 @@ describe("findAuthored", () => {
       ],
       { viewer: "alex", pageSize: 2 },
     );
+    github.mergeable[1] = "CONFLICTING";
 
     const found = await findAuthored(github, "acme/app");
 
@@ -35,7 +36,15 @@ describe("findAuthored", () => {
       draft: true,
       review: "changes-requested",
       checks: "failure",
+      merge: {
+        headOid: oid(2),
+        headRef: "b2",
+        baseRef: "main",
+        onTrunk: true,
+        mergeable: "mergeable",
+      },
     });
+    expect(found.prs[2]?.merge?.mergeable).toBe("conflicting");
     expect(new Set(github.calls.map((call) => call.variables.q))).toEqual(
       new Set(["repo:acme/app is:pr is:open author:alex"]),
     );

@@ -21,6 +21,7 @@ import type {
   FindingStatus,
   FindingText,
   LeftOut,
+  MergeResult,
   RepoRef,
   ReviewEvent,
   ReviewFinding,
@@ -219,6 +220,12 @@ export interface Engine {
   readPrStatus(repo: string, numbers: number[]): Promise<Map<number, PrStatus>>;
   /** One PR as GitHub shows it to the token's user now, with their latest review. */
   readPr(repo: string, number: number): Promise<LivePrRead>;
+  /**
+   * Merges the token's user's own PRs, bottom first, and stops at the first
+   * that GitHub refuses. Throws MergeRefused, having sent nothing, when a PR
+   * moved or cannot merge. Only call it when a person pressed Merge.
+   */
+  mergePrs(repo: string, prs: { number: number; headOid: string }[]): Promise<MergeResult[]>;
   /**
    * Submits an approving review of `commitOid` as the token's user. Only call
    * it when a person asked for this approval.

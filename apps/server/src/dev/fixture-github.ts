@@ -13,7 +13,9 @@
  *
  * It lists #4 and #10 as asking something of the token's user, and #3 as
  * reviewed by them, for the assignment search. It accepts approvals from
- * Strata's Approve action and keeps them in memory until it stops.
+ * Strata's Approve action and keeps them in memory until it stops. #12 to
+ * #16 are the token user's own, for Your PRs; a merge from Strata squashes
+ * the branch onto main in the repo on disk.
  *
  * It also stands in for Claude at POST /v1/messages (fixture-claude.ts): point
  * DEV_ANTHROPIC_BASE_URL at its origin, set any ANTHROPIC_API_KEY, and turn on
@@ -191,6 +193,101 @@ for (const pr of demo.github.prs) {
     Object.assign(pr, { reviewDecision: "CHANGES_REQUESTED", commits: rollup("FAILURE") });
   }
 }
+
+// The verify bot's own open PRs, for the Your PRs page and its Merge buttons:
+// #12 → #13, both approved by a person with passing CI, so the stack can
+// merge; #14 alone, also ready; #15 still waits for a review; #16 is a draft.
+const own = { author: { login: "verify-bot" } };
+const approvedByMaya = reviewers(reviewer("maya", "APPROVED"));
+const h12 = await remote.write(
+  "b12",
+  { "app/health.py": lines("def health() -> dict:", '    return {"ok": True}') },
+  "main",
+);
+const h13 = await remote.write(
+  "b13",
+  { "web/admin/Health.tsx": lines("export const Health = () => <p>OK</p>;") },
+  "b12",
+);
+const h14 = await remote.write(
+  "b14",
+  { "app/webhooks/retry.py": lines("BACKOFF_SECONDS = [1, 5, 30, 120]") },
+  "main",
+);
+const h15 = await remote.write(
+  "b15",
+  { "app/jobs/forecast_job.py": lines("NAME = 'forecast-nightly'") },
+  "main",
+);
+const h16 = await remote.write(
+  "b16",
+  { "web/charts/README.md": lines("# Charts", "", "Trying a new chart library.") },
+  "main",
+);
+for (const [n, oid] of [
+  [12, h12],
+  [13, h13],
+  [14, h14],
+  [15, h15],
+  [16, h16],
+] as const) {
+  await remote.holdPr(n, oid);
+}
+demo.github.prs.push(
+  prNode(12, h12, {
+    ...own,
+    title: "Add a health check endpoint",
+    reviewDecision: "APPROVED",
+    commits: rollup("SUCCESS"),
+    additions: 2,
+    deletions: 0,
+    reviewers: approvedByMaya,
+    updatedAt: "2026-10-01T00:30:00Z",
+  }),
+  prNode(13, h13, {
+    ...own,
+    title: "Show the health check on the admin page",
+    baseRefName: "b12",
+    reviewDecision: "APPROVED",
+    commits: rollup("SUCCESS"),
+    additions: 1,
+    deletions: 0,
+    reviewers: approvedByMaya,
+    updatedAt: "2026-10-01T00:31:00Z",
+  }),
+  prNode(14, h14, {
+    ...own,
+    title:
+      "Retry webhook deliveries with a backoff instead of dropping them after the first failure",
+    reviewDecision: "APPROVED",
+    commits: rollup("SUCCESS"),
+    additions: 1,
+    deletions: 0,
+    reviewers: approvedByMaya,
+    updatedAt: "2026-10-01T00:32:00Z",
+  }),
+  prNode(15, h15, {
+    ...own,
+    title: "Rename the nightly forecast job",
+    reviewDecision: "REVIEW_REQUIRED",
+    commits: rollup("PENDING"),
+    additions: 1,
+    deletions: 0,
+    reviewers: reviewers(),
+    updatedAt: "2026-10-01T00:33:00Z",
+  }),
+  prNode(16, h16, {
+    ...own,
+    title: "Try a new chart library",
+    isDraft: true,
+    additions: 3,
+    deletions: 0,
+    reviewers: reviewers(),
+    updatedAt: "2026-10-01T00:34:00Z",
+  }),
+);
+// A merge through the fake squashes the branch onto main, as GitHub does.
+demo.github.onMerge = (pr, trunk) => remote.squashMerge(pr.headRefName, trunk);
 
 // What GitHub lists for the verify bot, for the assignment search (strata-verify
 // up --assigned acme/app): #10 in the middle of #9-#11 through a team, the

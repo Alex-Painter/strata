@@ -25,8 +25,9 @@ query StrataAuthored($q: String!, $cursor: String) {
       __typename
       ... on PullRequest {
         number title url isDraft createdAt updatedAt
+        headRefOid headRefName baseRefName mergeable
         author { login }
-        repository { nameWithOwner }
+        repository { nameWithOwner defaultBranchRef { name } }
         reviewDecision
         ${PR_DETAIL_FIELDS}
         commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -44,7 +45,12 @@ export interface AuthoredNode {
   createdAt: string;
   updatedAt: string;
   author: { login: string } | null;
-  repository: { nameWithOwner: string };
+  /** Missing from nodes recorded before Strata asked for them. */
+  headRefOid?: string;
+  headRefName?: string;
+  baseRefName?: string;
+  mergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+  repository: { nameWithOwner: string; defaultBranchRef?: { name: string } | null };
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   additions?: number;
   deletions?: number;
@@ -104,5 +110,22 @@ function toAuthoredPr(node: AuthoredNode): AuthoredPr {
     checks: rollup ? (CHECKS[rollup] ?? null) : null,
     ...implementationSize(node),
     reviewers: reviewersOf(node.reviewers),
+    ...(node.headRefOid && node.headRefName && node.baseRefName
+      ? {
+          merge: {
+            headOid: node.headRefOid,
+            headRef: node.headRefName,
+            baseRef: node.baseRefName,
+            onTrunk: node.baseRefName === node.repository.defaultBranchRef?.name,
+            mergeable: MERGEABLE[node.mergeable ?? "UNKNOWN"],
+          },
+        }
+      : {}),
   };
 }
+
+const MERGEABLE = {
+  MERGEABLE: "mergeable",
+  CONFLICTING: "conflicting",
+  UNKNOWN: "unknown",
+} as const;

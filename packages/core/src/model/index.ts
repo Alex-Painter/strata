@@ -11,6 +11,7 @@ export * from "./ids.js";
 export * from "./input.js";
 export * from "./intent.js";
 export * from "./layers.js";
+export * from "./merge.js";
 export * from "./report.js";
 export * from "./review.js";
 export * from "./review-run.js";

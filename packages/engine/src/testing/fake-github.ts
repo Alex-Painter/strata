@@ -19,6 +19,13 @@ import {
   type PrTimelinePage,
   type TimelineNode,
 } from "../github/graphql.js";
+import {
+  MERGE_MUTATION,
+  MERGE_READ_QUERY,
+  type MergePage,
+  type MergeReadPage,
+  RETARGET_MUTATION,
+} from "../github/merge.js";
 import { GitHubError, type GitHubPort } from "../github/port.js";
 import {
   type CommentNode,
@@ -48,7 +55,10 @@ export interface FakeGitHub extends GitHubPort {
       | "submit-review"
       | "status"
       | "text"
-      | "threads";
+      | "threads"
+      | "merge-read"
+      | "retarget"
+      | "merge";
     variables: Record<string, unknown>;
   }[];
   prs: PrNode[];
@@ -66,6 +76,12 @@ export interface FakeGitHub extends GitHubPort {
   comments: Record<number, { by: string; body: string }[]>;
   /** An error GitHub gives for an approval of the PR, such as a missing permission. */
   refuseApproval: Record<number, string>;
+  /** GitHub's `mergeable` by PR number; MERGEABLE when not given. */
+  mergeable: Record<number, "MERGEABLE" | "CONFLICTING" | "UNKNOWN">;
+  /** An error GitHub gives for a merge of the PR, such as a branch rule. */
+  refuseMerge: Record<number, string>;
+  /** Runs on each merge the fake accepts, and gives the merge commit, such as a real squash in a repo. */
+  onMerge?: (pr: PrNode, trunk: string) => Promise<string>;
 }
 
 export interface FakeReview {
@@ -109,6 +125,8 @@ export function fakeGitHub(
     verification: {},
     reviews: {},
     refuseApproval: {},
+    mergeable: {},
+    refuseMerge: {},
     replies: {},
     comments: {},
     async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
@@ -122,7 +140,14 @@ export function fakeGitHub(
       }
       if (query === AUTHORED_QUERY) {
         fake.calls.push({ query: "search", variables });
-        return authoredSearch(fake, repo, String(variables.q), variables.cursor, pageSize) as T;
+        return authoredSearch(
+          fake,
+          repo,
+          options.defaultBranch ?? "main",
+          String(variables.q),
+          variables.cursor,
+          pageSize,
+        ) as T;
       }
       if (query === APPROVE_MUTATION) {
         fake.calls.push({ query: "approve", variables });
@@ -131,6 +156,62 @@ export function fakeGitHub(
       if (query === REVIEW_MUTATION) {
         fake.calls.push({ query: "submit-review", variables });
         return review(fake, repo, variables) as T;
+      }
+      if (query === MERGE_READ_QUERY) {
+        fake.calls.push({ query: "merge-read", variables });
+        const node = fake.prs.find((pr) => pr.number === variables.number);
+        const page: MergeReadPage = {
+          viewer: { login: fake.viewer },
+          repository:
+            `${variables.owner}/${variables.name}` === repo
+              ? {
+                  defaultBranchRef: { name: options.defaultBranch ?? "main" },
+                  squashMergeAllowed: true,
+                  mergeCommitAllowed: true,
+                  rebaseMergeAllowed: true,
+                  pullRequest: node
+                    ? {
+                        id: `PR_${node.number}`,
+                        number: node.number,
+                        url: node.url,
+                        state: node.state,
+                        isDraft: node.isDraft,
+                        headRefOid: node.headRefOid,
+                        headRefName: node.headRefName,
+                        baseRefName: node.baseRefName,
+                        author: node.author,
+                      }
+                    : null,
+                }
+              : null,
+        };
+        return page as T;
+      }
+      if (query === RETARGET_MUTATION) {
+        fake.calls.push({ query: "retarget", variables });
+        const pr = byNodeId(fake, String(variables.id));
+        const base = String(variables.base);
+        if (pr.baseRefName !== base) {
+          const at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+          pr.timelineItems.nodes.push({
+            __typename: "BaseRefChangedEvent",
+            createdAt: at,
+            previousRefName: pr.baseRefName,
+            currentRefName: base,
+          });
+          pr.baseRefName = base;
+          pr.updatedAt = at;
+        }
+        return { updatePullRequest: { pullRequest: { baseRefName: base } } } as T;
+      }
+      if (query === MERGE_MUTATION) {
+        fake.calls.push({ query: "merge", variables });
+        return (await merge(
+          fake,
+          String(variables.id),
+          String(variables.head),
+          options.defaultBranch ?? "main",
+        )) as T;
       }
       if (query === PR_REVIEW_QUERY) {
         fake.calls.push({ query: "review", variables });
@@ -236,6 +317,44 @@ export function fakeGitHub(
     },
   };
   return fake;
+}
+
+function byNodeId(fake: FakeGitHub, id: string): PrNode {
+  const pr = fake.prs.find((node) => `PR_${node.number}` === id);
+  if (!pr) throw new GitHubError(`Could not resolve to a node with the global id of '${id}'.`);
+  return pr;
+}
+
+/** Acts as GitHub does: refuses a closed PR, a moved head and a refused merge; then records it. */
+async function merge(
+  fake: FakeGitHub,
+  id: string,
+  head: string,
+  trunk: string,
+): Promise<MergePage> {
+  const pr = byNodeId(fake, id);
+  if (pr.state !== "OPEN") throw new GitHubError("Pull request is not open.");
+  if (pr.isDraft) throw new GitHubError("Pull request is still a draft.");
+  if (pr.headRefOid !== head) {
+    throw new GitHubError("Head branch was modified. Review and try the merge again.");
+  }
+  if ((fake.mergeable[pr.number] ?? "MERGEABLE") !== "MERGEABLE") {
+    throw new GitHubError("Pull request is not mergeable.");
+  }
+  const refused = fake.refuseMerge[pr.number];
+  if (refused) throw new GitHubError(refused);
+  const oid = fake.onMerge ? await fake.onMerge(pr, trunk) : `merge-${pr.number}`;
+  const at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  Object.assign(pr, {
+    state: "MERGED",
+    mergedAt: at,
+    closedAt: at,
+    updatedAt: at,
+    mergeCommit: { oid },
+  });
+  return {
+    mergePullRequest: { pullRequest: { state: "MERGED", url: pr.url, mergeCommit: { oid } } },
+  };
 }
 
 function reviewNode(fake: FakeGitHub, repo: string, pr: PrNode): ReviewNode {
@@ -400,6 +519,7 @@ function searchMatches(fake: FakeGitHub, repo: string, q: string): PrNode[] {
 function authoredSearch(
   fake: FakeGitHub,
   repo: string,
+  trunk: string,
   q: string,
   cursor: unknown,
   pageSize: number,
@@ -414,8 +534,12 @@ function authoredSearch(
     isDraft: pr.isDraft,
     createdAt: pr.createdAt,
     updatedAt: pr.updatedAt,
+    headRefOid: pr.headRefOid,
+    headRefName: pr.headRefName,
+    baseRefName: pr.baseRefName,
+    mergeable: fake.mergeable[pr.number] ?? "MERGEABLE",
     author: pr.author,
-    repository: { nameWithOwner: repo },
+    repository: { nameWithOwner: repo, defaultBranchRef: { name: trunk } },
     reviewDecision: pr.reviewDecision,
     additions: pr.additions,
     deletions: pr.deletions,

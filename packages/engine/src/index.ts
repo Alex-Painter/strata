@@ -17,6 +17,7 @@ export { ChatUnavailableError, createEngine } from "./engine.js";
 export { NotImplementedError } from "./errors.js";
 export { type Checkout, CheckoutError, readCheckout } from "./git/checkout.js";
 export type { AuthoredPrs } from "./github/authored.js";
+export { MergeRefused } from "./github/merge.js";
 export { createGitHubPort, GitHubError, type GitHubPort } from "./github/port.js";
 export type { PrStatus } from "./github/pr-status.js";
 export type { LivePrRead } from "./github/reviews.js";
