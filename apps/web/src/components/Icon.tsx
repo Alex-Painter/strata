@@ -125,6 +125,14 @@ const PATHS = {
   ),
   expand: <path d="M9.5 2.75h3.75V6.5M13.25 2.75L9 7M6.5 13.25H2.75V9.5M2.75 13.25L7 9" />,
   /** A person with a clock: waits for a person. */
+  merge: (
+    <>
+      <circle cx="4.5" cy="3.75" r="1.75" />
+      <circle cx="4.5" cy="12.25" r="1.75" />
+      <circle cx="11.5" cy="8" r="1.75" />
+      <path d="M4.5 5.5v5M4.5 5.5c0 2 2.5 2.5 5.25 2.5" />
+    </>
+  ),
   "person-wait": (
     <>
       <circle cx="6" cy="4.75" r="2.25" />

@@ -5,6 +5,10 @@ import {
   allApproved,
   type ChangeSummary,
   type MeResponse,
+  type MergeBlock,
+  type MergeGroup,
+  type MergePlan,
+  mergePlan,
   type PathPr,
   type RunStatus,
   type StackSummary,
@@ -23,7 +27,7 @@ import { prUrl } from "../lib/github";
 import { matchesSearch } from "../lib/search";
 import { type ReviewStatus, type ReviewStatusKind, reviewStatus } from "../lib/status";
 import { useStored } from "../lib/stored";
-import { ChangeGrid, type HomeLayout, isLayout, LayoutSwitch } from "./ChangeGrid";
+import { ChangeGrid, type HomeLayout, isLayout, LayoutSwitch, TableMerge } from "./ChangeGrid";
 
 /**
  * The home page: what asks for your review. Changes that wait on you (from
@@ -299,6 +303,9 @@ function stackRow(stack: StackSummary): Row {
 
 interface YourRepo {
   repo: string;
+  /** Your open PRs, by number, as the search for them gave them. */
+  authored: Map<number, AuthoredPr>;
+  viewer: string | null;
   /** Null until both your PRs and the repo's stacks are read. */
   rows: (Row | LonePr)[] | null;
   /** The Changes and stacks the rows show, so other sections do not show them again. */
@@ -323,7 +330,14 @@ function yourRepo(
   stacks: StacksResponse | null,
   changes: ChangeSummary[],
 ): YourRepo {
-  const result: YourRepo = { repo, rows: null, changeIds: [], stackIds: [] };
+  const result: YourRepo = {
+    repo,
+    authored: new Map((authored?.prs ?? []).map((pr) => [pr.number, pr])),
+    viewer: authored?.viewer ?? null,
+    rows: null,
+    changeIds: [],
+    stackIds: [],
+  };
   if (!authored || !stacks) return result;
   const rows: (Row | LonePr)[] = [];
   const mine = authored.prs.map((pr) => pr.number);
@@ -374,9 +388,20 @@ function yourRepo(
   return result;
 }
 
+const GROUPS: { id: MergeGroup; label: string; info: string }[] = [
+  {
+    id: "ready",
+    label: "Ready to merge",
+    info: "GitHub can merge the lowest open PR now: a person approved it, its checks pass and it has no conflicts.",
+  },
+  { id: "open", label: "Open", info: "Open PRs that cannot merge yet." },
+  { id: "draft", label: "Draft", info: "Stacks where every one of your open PRs is a draft." },
+];
+
 function YourPrs({ repos, errors }: { repos: YourRepo[]; errors: string[] }) {
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
+  const query = useContext(SearchContext);
   const open = useMutation({
     mutationFn: (input: string) => api.createChange({ input }),
     onSuccess: (detail) => {
@@ -385,54 +410,193 @@ function YourPrs({ repos, errors }: { repos: YourRepo[]; errors: string[] }) {
       navigate(`/changes/${detail.change.id}`);
     },
   });
+  // What this page merged, as repo#number, so a slow search does not show them again.
+  const [merged, setMerged] = useState<string[]>([]);
+  const [merging, setMerging] = useState<{ key: string; numbers: number[] } | null>(null);
+  const [mergeErrors, setMergeErrors] = useState<Record<string, string>>({});
+  const merge = async (key: string, repo: string, prs: AuthoredPr[]) => {
+    if (merging) return;
+    const heads = prs.flatMap((pr) =>
+      pr.merge ? [{ number: pr.number, headOid: pr.merge.headOid }] : [],
+    );
+    setMerging({ key, numbers: heads.map((pr) => pr.number) });
+    setMergeErrors(({ [key]: _, ...rest }) => rest);
+    try {
+      const { results } = await api.merge(repo, { prs: heads });
+      setMerged((done) => [
+        ...done,
+        ...results.filter((r) => r.ok).map((r) => `${repo}#${r.number}`),
+      ]);
+      const failed = results.find((r) => !r.ok);
+      if (failed?.error) {
+        const done = results.filter((r) => r.ok).map((r) => `#${r.number}`);
+        setMergeErrors((all) => ({
+          ...all,
+          [key]: `${done.length > 0 ? `Merged ${done.join(", ")}. ` : ""}${failed.error}`,
+        }));
+      }
+    } catch (error) {
+      setMergeErrors((all) => ({
+        ...all,
+        [key]: error instanceof Error ? error.message : String(error),
+      }));
+    } finally {
+      setMerging(null);
+      for (const key of [["authored", repo], ["stacks", repo], ["changes"]]) {
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
+    }
+  };
+
   const waitingFor = repos.filter((r) => !r.rows).map((r) => r.repo);
-  const rows = repos
-    .flatMap((r) => r.rows ?? [])
-    .map((row): Row => {
-      if (!("lone" in row)) return row;
-      const { lone: pr, repo } = row;
-      const input = `${repo}#${pr.number}`;
-      return {
-        key: `pr-${input}`,
-        mineKind: "yours",
-        href: null,
-        onOpen: () => {
-          if (!open.isPending) open.mutate(input);
-        },
-        title: pr.title,
-        note: null,
-        repo,
-        rootPr: pr.number,
-        tipPr: null,
-        prs: [pr],
-        githubPr: pr.number,
-        place: { label: "1/1", detail: "", positions: [1], numbers: [pr.number], total: 1 },
-        status: reviewStatus([pr], { waiting: false, reviewed: false }),
-        strata: open.isPending && open.variables === input ? "Opening…" : "Not analysed",
-      };
-    });
+  const rows = repos.flatMap((r) =>
+    (r.rows ?? []).flatMap((row): Row[] => {
+      const base = "lone" in row ? loneRow(row, open) : row;
+      return withMerge(base, r, merged, {
+        sending: merging?.key === base.key ? merging.numbers : [],
+        busy: merging !== null,
+        error: mergeErrors[base.key] ?? null,
+        onMerge: (prs) => void merge(base.key, r.repo, prs),
+      });
+    }),
+  );
+  const shown = rows.filter((row) => rowMatches(row, query));
+  // One Merge column in every group's table, so their columns line up.
+  const mergeColumn = shown.some(
+    (row) =>
+      row.merge && (row.merge.plan.stack || row.merge.plan.single !== null || row.merge.error),
+  );
+  const problems = [...errors, ...(open.error ? [open.error.message] : [])];
   return (
-    <section className="grid gap-3" aria-labelledby="yours-h">
-      <h2 id="yours-h" className="h2">
-        Your PRs and stacks
-        <Info text="Open PRs that you opened on GitHub, with their stacks. Strata analyses a PR or a stack only when you select it." />
-      </h2>
-      {[...errors, ...(open.error ? [open.error.message] : [])].map((problem) => (
+    <div className="grid gap-8">
+      {problems.map((problem) => (
         <p key={problem} className="alert">
           {problem}
         </p>
       ))}
-      {rows.length > 0 && <ChangeTable rows={rows} />}
+      {GROUPS.map((group) => {
+        const inGroup = shown.filter((row) => row.merge?.plan.group === group.id);
+        if (inGroup.length === 0) return null;
+        return (
+          <section key={group.id} className="grid gap-3" aria-labelledby={`yours-${group.id}`}>
+            <h2 id={`yours-${group.id}`} className="h2 flex items-center gap-1.5">
+              {group.label}
+              <span className="text-muted">{inGroup.length}</span>
+              <Info text={group.info} />
+            </h2>
+            <ChangeTable rows={inGroup} mergeColumn={mergeColumn} />
+          </section>
+        );
+      })}
       {waitingFor.length > 0 && errors.length === 0 ? (
         <p role="status" className="text-[13px] text-muted">
           Loading your PRs in {waitingFor.join(", ")}…
         </p>
-      ) : (
-        rows.length === 0 &&
+      ) : rows.length === 0 ? (
         errors.length === 0 && <div className="empty">You have no open PRs.</div>
+      ) : (
+        shown.length === 0 && <div className="empty">Nothing matches your search.</div>
       )}
-    </section>
+    </div>
   );
+}
+
+/** One of your PRs with no stack and no Change: selecting it makes and runs its Change. */
+function loneRow(
+  { lone: pr, repo }: LonePr,
+  open: { isPending: boolean; variables?: string; mutate: (input: string) => void },
+): Row {
+  const input = `${repo}#${pr.number}`;
+  return {
+    key: `pr-${input}`,
+    mineKind: "yours",
+    href: null,
+    onOpen: () => {
+      if (!open.isPending) open.mutate(input);
+    },
+    title: pr.title,
+    note: null,
+    repo,
+    rootPr: pr.number,
+    tipPr: null,
+    prs: [pr],
+    githubPr: pr.number,
+    place: { label: "1/1", detail: "", positions: [1], numbers: [pr.number], total: 1 },
+    status: reviewStatus([pr], { waiting: false, reviewed: false }),
+    strata: open.isPending && open.variables === input ? "Opening…" : "Not analysed",
+  };
+}
+
+/**
+ * The row with GitHub's newest word on your PRs (from the search for them),
+ * and what can merge. A PR of yours that the search no longer lists is not
+ * open any more, even if the stack list, read earlier, says so.
+ */
+function withMerge(
+  row: Row,
+  repo: YourRepo,
+  merged: string[],
+  action: Omit<RowMerge, "plan" | "prs">,
+): Row[] {
+  const fresh = row.prs.map((pr): PathPr => {
+    if (merged.includes(`${row.repo}#${pr.number}`)) return { ...pr, state: "merged" };
+    const mine = repo.authored.get(pr.number);
+    return mine ? { ...pr, ...mine } : pr;
+  });
+  const gone = (pr: PathPr) =>
+    pr.state === "open" &&
+    !repo.authored.has(pr.number) &&
+    pr.author?.toLowerCase() === repo.viewer?.toLowerCase();
+  const path = (row.path ?? row.prs.map((pr) => pr.number)).flatMap(
+    (n) => fresh.find((pr) => pr.number === n) ?? [],
+  );
+  const plan = mergePlan(
+    path.filter((pr) => !gone(pr)),
+    repo.authored,
+  );
+  // Nothing of yours is open on it any more: it leaves the page.
+  if (
+    !path.some(
+      (pr) =>
+        pr.state === "open" &&
+        repo.authored.has(pr.number) &&
+        !merged.includes(`${row.repo}#${pr.number}`),
+    )
+  ) {
+    return [];
+  }
+  return [
+    {
+      ...row,
+      prs: fresh,
+      status: mergeStatus(plan, reviewStatus(fresh, { waiting: false, reviewed: false })),
+      merge: { ...action, plan, prs: repo.authored },
+    },
+  ];
+}
+
+/** On Your PRs the status says what stands between the stack and a merge. */
+const MERGE_STATUS: Partial<Record<MergeBlock["kind"], { kind: ReviewStatusKind; label: string }>> =
+  {
+    draft: { kind: "draft", label: "Draft" },
+    "needs-review": { kind: "needs-review", label: "Needs review" },
+    "changes-requested": { kind: "changes-requested", label: "Changes requested" },
+    "checks-failed": { kind: "checks-failed", label: "Checks failed" },
+    "checks-running": { kind: "needs-review", label: "Checks running" },
+    conflicts: { kind: "checks-failed", label: "Merge conflicts" },
+    checking: { kind: "needs-review", label: "Checking for conflicts" },
+    "not-on-trunk": { kind: "needs-review", label: "Waits for the PR below" },
+  };
+
+function mergeStatus(plan: MergePlan, found: ReviewStatus | null): ReviewStatus | null {
+  const why = plan.block?.message ?? plan.stackBlock;
+  if (!found && plan.group !== "ready" && !why) return null;
+  const status = found ?? { kind: "needs-review", label: "", detail: "", lines: [] };
+  const detail = [why, status.detail].filter(Boolean).join("\n");
+  if (plan.group === "ready") return { ...status, kind: "ready", label: "Ready to merge", detail };
+  const mapped = plan.block && MERGE_STATUS[plan.block.kind];
+  if (mapped) return { ...status, ...mapped, detail };
+  return found && { ...found, detail };
 }
 
 /**
@@ -547,6 +711,22 @@ export interface Row {
   strata: string | null;
   /** When your review was requested, for the Requested column. */
   requested?: { at: string; detail: string } | null;
+  /** On Your PRs: which group the row is in, and the Merge action. */
+  merge?: RowMerge;
+}
+
+export interface RowMerge {
+  plan: MergePlan;
+  /** Your open PRs with what a merge needs, by number. */
+  prs: Map<number, AuthoredPr>;
+  /** Presses Merge: your PRs to merge, bottom first. */
+  onMerge: (prs: AuthoredPr[]) => void;
+  /** The PRs of this row merging now. */
+  sending: number[];
+  /** True while any merge on the page runs. */
+  busy: boolean;
+  /** What went wrong with this row's last merge. */
+  error: string | null;
 }
 
 /** The place, with only the PRs that ask for you marked as yours. */
@@ -725,11 +905,18 @@ function rowMatches(row: Row, query: string): boolean {
  * Changes or stacks as a table: what, who, when opened, when your review was
  * requested (only when a row has that), review status, Strata's run, GitHub.
  */
-function ChangeTable({ rows: all }: { rows: Row[] }) {
+function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: boolean }) {
   const [, navigate] = useLocation();
   const query = useContext(SearchContext);
   const rows = all.filter((row) => rowMatches(row, query));
   const withRequested = all.some((row) => row.requested);
+  // A Merge column only where a row can merge, or says why its merge failed.
+  const withMerge =
+    mergeColumn ??
+    all.some(
+      (row) =>
+        row.merge && (row.merge.plan.stack || row.merge.plan.single !== null || row.merge.error),
+    );
   const layout = useContext(LayoutContext);
   if (rows.length === 0 && all.length > 0) {
     return <div className="empty">Nothing matches your search.</div>;
@@ -738,7 +925,7 @@ function ChangeTable({ rows: all }: { rows: Row[] }) {
   return (
     <div className="list overflow-x-auto">
       <table
-        className={`w-full ${withRequested ? "min-w-[936px]" : "min-w-[840px]"} table-fixed border-collapse text-left`}
+        className={`w-full ${withRequested ? "min-w-[936px]" : withMerge ? "min-w-[1016px]" : "min-w-[840px]"} table-fixed border-collapse text-left`}
       >
         <colgroup>
           <col />
@@ -748,6 +935,7 @@ function ChangeTable({ rows: all }: { rows: Row[] }) {
           {withRequested && <col className="w-24" />}
           <col className="w-40" />
           <col className="w-28" />
+          {withMerge && <col className="w-44" />}
           <col className="w-10" />
         </colgroup>
         <thead className="text-[12px] text-faint">
@@ -759,6 +947,11 @@ function ChangeTable({ rows: all }: { rows: Row[] }) {
             {withRequested && <th className="px-3 py-1.5 font-normal">Requested</th>}
             <th className="px-3 py-1.5 font-normal">Status</th>
             <th className="px-3 py-1.5 font-normal">Strata</th>
+            {withMerge && (
+              <th className="px-3 py-1.5 font-normal">
+                <span className="sr-only">Merge</span>
+              </th>
+            )}
             <th className="px-3 py-1.5 font-normal">
               <span className="sr-only">GitHub</span>
             </th>
@@ -843,6 +1036,11 @@ function ChangeTable({ rows: all }: { rows: Row[] }) {
                 <td className="px-3 py-1.5">
                   {row.strata && <span className="pill">{row.strata}</span>}
                 </td>
+                {withMerge && (
+                  <td className="min-w-0 px-3 py-1.5">
+                    {row.merge && <TableMerge merge={row.merge} />}
+                  </td>
+                )}
                 <td className="px-2 py-1.5 text-right">
                   <a
                     href={prUrl(row.repo, row.githubPr)}

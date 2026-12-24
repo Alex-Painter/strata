@@ -1,6 +1,6 @@
 # Approvals and reviews
 
-The reviewer can approve a PR on GitHub from Strata, or approve all of a stack's PRs in one step. A click sends the approval straight away, and the button shows a spinner and `Approving…` until GitHub answers. Strata sends it as the token's user, and it names the head commit in the report the reviewer sees. Strata blocks an approval while a PR has commits that it did not analyse. It does not offer one on your own PR, a draft, or a merged or closed PR. Each PR's pane also has a review box, after Linear's review composer, that sends one GitHub review with a summary, the comments waiting in the PR's review, and an event. Approvals and reviews are the only places where Strata writes to GitHub.
+The reviewer can approve a PR on GitHub from Strata, or approve all of a stack's PRs in one step. A click sends the approval straight away, and the button shows a spinner and `Approving…` until GitHub answers. Strata sends it as the token's user, and it names the head commit in the report the reviewer sees. Strata blocks an approval while a PR has commits that it did not analyse. It does not offer one on your own PR, a draft, or a merged or closed PR. Each PR's pane also has a review box, after Linear's review composer, that sends one GitHub review with a summary, the comments waiting in the PR's review, and an event. Approvals, reviews and merges ([merges.md](merges.md)) are the only places where Strata writes to GitHub.
 
 ## Sub-features
 

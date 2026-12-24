@@ -1,12 +1,13 @@
 import type { PathPr, PrReviewer } from "@strata/core/model";
 import { personApproved } from "@strata/core/model";
-import type { CSSProperties, MouseEvent, ReactNode } from "react";
+import { type CSSProperties, type MouseEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Icon, type IconName } from "../components/Icon";
+import { Spinner } from "../components/Spinner";
 import { ago } from "../lib/format";
 import { prUrl } from "../lib/github";
 import type { ReviewStatusKind } from "../lib/status";
-import { PrLink, type Row, TONE } from "./ChangesPage";
+import { PrLink, type Row, type RowMerge, TONE } from "./ChangesPage";
 
 /**
  * The list pages as stack rows: one row for each stack (a lone PR is a stack
@@ -271,6 +272,7 @@ function LaneRow({ row }: { row: Row }) {
       <div className="flex items-center gap-2">
         <RowTitle row={row} className="max-w-[900px] truncate font-medium" />
         <span className="flex-1" />
+        {row.merge && <MergeStack merge={row.merge} />}
         <GitHubButton row={row} />
       </div>
       <div className="flex items-stretch gap-4">
@@ -291,6 +293,11 @@ function LaneRow({ row }: { row: Row }) {
           ))}
         </div>
       </div>
+      {row.merge?.error && (
+        <p role="alert" className="text-[12px] text-del">
+          {row.merge.error}
+        </p>
+      )}
     </RowShell>
   );
 }
@@ -350,10 +357,15 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
         <span className="flex-1" />
         <span className="flex shrink-0 items-center gap-2">
           <Size pr={pr} />
-          {mine && <span className="font-medium text-accent">{mineWords(row).short}</span>}
+          {mine && !done && <span className="font-medium text-accent">{mineWords(row).short}</span>}
           {done && <span>{kind.label}</span>}
         </span>
       </div>
+      {row.merge?.plan.single === pr.number && (
+        <div className="flex justify-end pr-1.5">
+          <MergeOne merge={row.merge} pr={pr.number} />
+        </div>
+      )}
     </div>
   );
 }
@@ -431,6 +443,112 @@ function Reviewers({ reviewers, max = 3 }: { reviewers: PrReviewer[]; max?: numb
       ))}
       {reviewers.length > max && <span className="ml-1 text-faint">+{reviewers.length - max}</span>}
     </span>
+  );
+}
+
+/* ---------- Merge ---------- */
+
+/**
+ * Merge on GitHub, in two presses as on GitHub itself: the first asks
+ * "Confirm merge", the second sends it. It goes back after a few seconds, on
+ * Escape, or when focus leaves it.
+ */
+export function MergeButton({
+  label,
+  confirm,
+  title,
+  sending,
+  disabled,
+  onMerge,
+  small = false,
+}: {
+  label: string;
+  confirm: string;
+  title: string;
+  sending: boolean;
+  disabled: boolean;
+  onMerge: () => void;
+  small?: boolean;
+}) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const timer = setTimeout(() => setArmed(false), 5000);
+    return () => clearTimeout(timer);
+  }, [armed]);
+  return (
+    <button
+      type="button"
+      className={`btn sm merge ${armed ? "armed" : ""} ${small ? "h-5 px-1.5 text-[11px]" : ""}`}
+      title={armed ? "Press again to merge. This cannot be undone." : title}
+      aria-busy={sending || undefined}
+      disabled={disabled || sending}
+      onBlur={() => setArmed(false)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setArmed(false);
+      }}
+      onClick={() => {
+        if (!armed) return setArmed(true);
+        setArmed(false);
+        onMerge();
+      }}
+    >
+      {sending ? <Spinner /> : <Icon name="merge" />}
+      {sending ? "Merging…" : armed ? confirm : label}
+    </button>
+  );
+}
+
+/** The Merge button on the lowest open PR's box, when GitHub can merge it now. */
+function MergeOne({ merge, pr }: { merge: RowMerge; pr: number }) {
+  const mine = merge.prs.get(pr);
+  if (!mine) return null;
+  return (
+    <MergeButton
+      small
+      label="Merge"
+      confirm="Confirm"
+      title={`Merge #${pr} on GitHub`}
+      sending={merge.sending.length === 1 && merge.sending[0] === pr}
+      disabled={merge.busy}
+      onMerge={() => merge.onMerge([mine])}
+    />
+  );
+}
+
+/** The table's Merge cell: the whole stack when it can merge, else its lowest PR. */
+export function TableMerge({ merge }: { merge: RowMerge }) {
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-0.5">
+      {merge.plan.stack ? (
+        <MergeStack merge={merge} />
+      ) : merge.plan.single !== null ? (
+        <MergeOne merge={merge} pr={merge.plan.single} />
+      ) : null}
+      {merge.error && (
+        <span role="alert" className="max-w-full truncate text-[12px] text-del" title={merge.error}>
+          {merge.error}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Merge stack: every open PR on the path, bottom first, when all of them can merge. */
+function MergeStack({ merge }: { merge: RowMerge }) {
+  const { stack } = merge.plan;
+  if (!stack) return null;
+  const prs = stack.flatMap((n) => merge.prs.get(n) ?? []);
+  const list = stack.map((n) => `#${n}`).join(", ");
+  return (
+    <MergeButton
+      label={`Merge stack (${stack.length})`}
+      confirm={`Confirm merge of ${stack.length} PRs`}
+      title={`Merge ${list} on GitHub, from the bottom up`}
+      sending={merge.sending.length > 1}
+      disabled={merge.busy}
+      onMerge={() => merge.onMerge(prs)}
+    />
   );
 }
 

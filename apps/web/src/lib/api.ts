@@ -18,6 +18,8 @@ import type {
   CreateChangeRequest,
   FileResponse,
   MeResponse,
+  MergeRequest,
+  MergeResponse,
   PendingResponse,
   PostChatMessageRequest,
   RepoSettingsResponse,
@@ -134,6 +136,9 @@ export const api = {
     ),
   /** `repo` is `owner/name`. Your own open PRs there, newest update first. */
   authored: (repo: string) => request<AuthoredResponse>(`/api/repos/${repoPath(repo)}/authored`),
+  /** Merges your own PRs on GitHub, bottom first. */
+  merge: (repo: string, body: MergeRequest) =>
+    request<MergeResponse>(`/api/repos/${repoPath(repo)}/merge`, post(body)),
   changes: () => request<ChangeSummary[]>("/api/changes"),
   /** Where the search for PRs assigned to you stands. */
   assigned: () => request<AssignedStatus>("/api/assigned"),

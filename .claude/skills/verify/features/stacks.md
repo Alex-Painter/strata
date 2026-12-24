@@ -26,13 +26,13 @@ A stack is a group of PRs whose branches feed into each other. The reviewer give
 Preconditions:
 
 - Stacks need GitHub data, and a plain `up` has none. Use one of:
-  - `strata-verify up --github fixture` (no token, no network). A stand-in GitHub serves `acme/app`: a three-PR stack #9 → #10 → #11 where #10 is behind #9 and #11 is a draft; a fork #5 → {#6, #7}; a chain #1 → #2 → #3 whose bottom PR was squash-merged; a lone #4; and a fork-repo PR #8. It also has a branch with no PR, `inspect-demo`, for the inspect flags (`cli.md`). The rest of this recipe uses it.
+  - `strata-verify up --github fixture` (no token, no network). A stand-in GitHub serves `acme/app`: a three-PR stack #9 → #10 → #11 where #10 is behind #9 and #11 is a draft; a fork #5 → {#6, #7}; a chain #1 → #2 → #3 whose bottom PR was squash-merged; a lone #4; a fork-repo PR #8; and `verify-bot`'s own open PRs for Your PRs: a stack #12 → #13, a lone #14 and #15, and a draft #16. It also has a branch with no PR, `inspect-demo`, for the inspect flags (`cli.md`). The rest of this recipe uses it.
   - `strata-verify up --github gh --checkouts GlyphicAI/maverick-backend=$HOME/workspace/maverick-backend` on the developer's Mac, for a real repo. It passes the token from `gh auth token` to the server's environment only. Compare what you see with the hand-written trees of the proving stacks.
 - Run `doctor` and require exit 0. With the fixture it also checks the stand-in GitHub is alive.
 
 API (`$B` is the RUN_ID):
 
-- **List.** `strata-verify http $B stacks/list GET /api/repos/acme/app/stacks` returns 200 with three stacks, roots 9, 5 and 1 in that order. The #5 stack has `paths` `[[5,6],[5,7]]` and `defaultPath` `[5,7]`. #10 has `link` `"behind"`, a `needs-restack` issue and `linkEvidence` naming commits. #1 is `merged` with a `mergeCommitOid`.
+- **List.** `strata-verify http $B stacks/list GET /api/repos/acme/app/stacks` returns 200 with four stacks, roots 9, 5, 1 and 12 in that order. The #5 stack has `paths` `[[5,6],[5,7]]` and `defaultPath` `[5,7]`. #10 has `link` `"behind"`, a `needs-restack` issue and `linkEvidence` naming commits. #1 is `merged` with a `mergeCommitOid`.
 - **Unknown repo.** `strata-verify http $B stacks/unknown GET /api/repos/acme/other/stacks` returns `502 {"error":"GitHub has no repo acme/other, or the token can't see it."}`.
 - **Create.** `strata-verify http $B stacks/create POST /api/changes -H 'Content-Type: application/json' -d '{"input":"https://github.com/acme/app/pull/10"}'` returns 201 with `change.title` `"Cache forecasts per account"`.
 - **Same path, same Change.** Repeat with `{"input":"acme/app#11"}`: 200 with the same `change.id`.

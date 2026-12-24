@@ -1,5 +1,6 @@
 import type {
   AssignedStatus,
+  AuthoredPr,
   ChangeSummary,
   StackPrSummary,
   StackSummary,
@@ -145,7 +146,11 @@ const mine = (number: number) => ({
   checks: null,
 });
 // Newest first: #51 and #50 share a stack; #60 is alone.
-const authored = { repo: "acme/app", viewer: "alex", prs: [mine(51), mine(60), mine(50)] };
+const authored: { repo: string; viewer: string; prs: AuthoredPr[] } = {
+  repo: "acme/app",
+  viewer: "alex",
+  prs: [mine(51), mine(60), mine(50)],
+};
 let status: AssignedStatus;
 const posts: string[] = [];
 
@@ -167,6 +172,15 @@ beforeEach(() => {
       if (init?.method === "POST" && url === "/api/changes") {
         posts.push(`${url} ${init.body}`);
         return Response.json({ change: change("60", {}) }, { status: 201 });
+      }
+      if (init?.method === "POST" && url === "/api/repos/acme/app/merge") {
+        posts.push(`${url} ${init.body}`);
+        return Response.json({
+          results: [
+            { number: 50, ok: true, url: "https://github.com/acme/app/pull/50" },
+            { number: 51, ok: false, error: "GitHub did not merge #51. Base branch was modified." },
+          ],
+        });
       }
       if (init?.method === "POST") {
         posts.push(url);
@@ -289,33 +303,93 @@ it("lists what waits on your review and what is approved, and searches on reques
   act(() => root.unmount());
 });
 
-it("lists your own PRs with their stacks on their own page", async () => {
+it("lists your own PRs with their stacks on their own page, in Open and Draft", async () => {
   const { root, section, rows } = await show("yours");
-  // Your own PRs: #50 and #51 as one stack row, then #60 alone.
-  const yours = rows("yours-h");
-  expect(yours).toHaveLength(2);
-  expect(yours[0]?.[0]).toBe("/repos/acme/app#stack-50");
-  expect(yours[0]?.[1]).toContain("1–2/2");
+  // No header over the whole list: only the groups.
+  expect(document.body.textContent).not.toContain("Your PRs and stacks");
+  expect(section("yours-ready")).toBeNull();
+  // Your own PRs: #50 and #51 as one stack row under Open, #60, a draft, alone under Draft.
+  const open = rows("yours-open");
+  expect(open).toHaveLength(1);
+  expect(section("yours-open").querySelector("h2")?.textContent).toContain("Open1");
+  expect(open[0]?.[0]).toBe("/repos/acme/app#stack-50");
+  expect(open[0]?.[1]).toContain("1–2/2");
   // The stack as bars, tip on top: both of #50's stack are yours.
-  const glyph = section("yours-h").querySelector("tbody tr td:nth-child(3) [aria-hidden]");
+  const glyph = section("yours-open").querySelector("tbody tr td:nth-child(3) [aria-hidden]");
   expect(glyph?.children).toHaveLength(2);
   expect(glyph?.querySelectorAll("[data-mine]")).toHaveLength(2);
-  expect(yours[0]?.[1]).toContain("Not analysed");
-  expect(yours[1]?.[1]).toContain("My PR 60");
-  expect(yours[1]?.[1]).toContain("Draft");
-  expect(section("yours-h").querySelector("tbody tr:last-child a")?.getAttribute("href")).toBe(
+  expect(open[0]?.[1]).toContain("Not analysed");
+  const drafts = rows("yours-draft");
+  expect(drafts).toHaveLength(1);
+  expect(drafts[0]?.[1]).toContain("My PR 60");
+  expect(drafts[0]?.[1]).toContain("Draft");
+  expect(section("yours-draft").querySelector("tbody tr:last-child a")?.getAttribute("href")).toBe(
     "https://github.com/acme/app/pull/60",
   );
-  // No review requests here, so no Requested column.
-  expect(section("yours-h").textContent).not.toContain("Requested");
+  // No review requests here, so no Requested column; nothing can merge, so no Merge button.
+  expect(document.body.textContent).not.toContain("Requested");
+  expect(document.body.textContent).not.toContain("Merge");
   // Selecting a lone PR of yours makes its Change.
-  const lone = [...section("yours-h").querySelectorAll("tbody button")].find(
+  const lone = [...section("yours-draft").querySelectorAll("tbody button")].find(
     (b) => b.textContent === "My PR 60",
   ) as HTMLButtonElement;
   act(() => lone.click());
   await flush();
   expect(posts).toContain('/api/changes {"input":"acme/app#60"}');
   act(() => root.unmount());
+});
+
+it("puts a stack that can merge under Ready to merge, with Merge on its lowest PR and Merge stack", async () => {
+  const ready = (number: number, base: string) => ({
+    ...mine(number),
+    review: "approved" as const,
+    checks: "success" as const,
+    reviewers: [{ login: "maya", avatarUrl: null, bot: false, state: "approved" as const }],
+    merge: {
+      headOid: `h${number}`,
+      headRef: `b${number}`,
+      baseRef: base,
+      onTrunk: base === "main",
+      mergeable: "mergeable" as const,
+    },
+  });
+  const before = authored.prs;
+  authored.prs = [ready(51, "b50"), mine(60), ready(50, "main")];
+  try {
+    // Rows: the lowest PR's box has Merge, the next one has none; the row has Merge stack.
+    localStorage.setItem("strata-layout-yours", JSON.stringify("rows"));
+    const view = await show("yours");
+    const stack = view.section("yours-ready").querySelector("article") as HTMLElement;
+    const buttons = [...stack.querySelectorAll("button")].map((b) => b.textContent);
+    expect(buttons).toEqual(["Merge stack (2)", "Merge"]);
+    act(() => view.root.unmount());
+    document.body.innerHTML = "";
+
+    localStorage.setItem("strata-layout-yours", JSON.stringify("table"));
+    const { root, section, rows } = await show("yours");
+    expect(rows("yours-ready")).toHaveLength(1);
+    expect(section("yours-open")).toBeNull();
+    expect(rows("yours-draft")).toHaveLength(1);
+    const button = [...section("yours-ready").querySelectorAll("button")].find((b) =>
+      b.textContent?.startsWith("Merge stack"),
+    ) as HTMLButtonElement;
+    // The first press only asks; nothing goes to GitHub yet.
+    act(() => button.click());
+    expect(button.textContent).toBe("Confirm merge of 2 PRs");
+    expect(posts.some((p) => p.includes("/merge"))).toBe(false);
+    act(() => button.click());
+    await flush();
+    expect(posts).toContain(
+      '/api/repos/acme/app/merge {"prs":[{"number":50,"headOid":"h50"},{"number":51,"headOid":"h51"}]}',
+    );
+    // #50 merged and #51 did not: the row says both.
+    expect(document.body.textContent).toContain(
+      "Merged #50. GitHub did not merge #51. Base branch was modified.",
+    );
+    act(() => root.unmount());
+  } finally {
+    authored.prs = before;
+  }
 });
 
 it("shows each stack as a row of PR boxes, the trunk PR on the left, by default", async () => {

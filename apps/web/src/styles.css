@@ -315,6 +315,22 @@ code,
     background: var(--accent-2);
     border-color: var(--accent-2);
   }
+  /* Merge on GitHub: green, and filled once pressed to ask for the second press. */
+  .btn.merge {
+    color: var(--add);
+    border-color: color-mix(in srgb, var(--add) 45%, var(--line));
+  }
+  .btn.merge .i {
+    color: currentColor;
+  }
+  .btn.merge:hover:not(:disabled) {
+    border-color: var(--add);
+  }
+  .btn.merge.armed {
+    background: var(--add);
+    border-color: var(--add);
+    color: #fff;
+  }
   .btn.ghost {
     border-color: transparent;
     background: none;
