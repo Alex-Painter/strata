@@ -7,7 +7,7 @@ Once signed in, the user lands on the home page. Every page shares one frame: a 
 - `changes-empty` is the home page with no Changes yet.
 - `workspace-missing` is the workspace at `/changes/<id>` for an id that doesn't exist.
 - `home-link` is the `Strata` link at the top of the sidebar, which goes back to `/`.
-- `sidebar-collapse` is `button "Collapse the sidebar"` at the top of the sidebar. It hides the sidebar and puts `button "Expand the sidebar"` at the left of the top bar. The browser keeps the choice. Below 960 px the sidebar is a drawer behind `button "Menu"` instead, and neither button shows.
+- `sidebar-collapse` is `button "Collapse the sidebar"` at the top of the sidebar. It shrinks the sidebar to a thin rail of icons: the logo, `button "Expand the sidebar"` in its place, the page links (each keeps its name, shows it as a tooltip and still marks the current page), and the theme switch and Sign out at the bottom. The repo list is left out of the rail. The browser keeps the choice. Below 960 px the sidebar is a drawer behind `button "Menu"` instead, and neither button shows.
 - `not-found` is the client-side "Page not found." for unknown routes.
 - `shell-caching` covers the shell's `no-cache` and the assets' `immutable` caching, plus the security headers.
 

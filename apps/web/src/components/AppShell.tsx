@@ -1,6 +1,6 @@
 import type { MeResponse } from "@strata/core/model";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { Link } from "wouter";
 import { api } from "../lib/api";
 import { useStored } from "../lib/stored";
@@ -9,9 +9,9 @@ import { Icon, Logo } from "./Icon";
 
 /**
  * The frame every page shares: a quiet sidebar on the chrome, and one inset
- * card holding a 44 px top bar and the page. The sidebar collapses, and the
- * browser keeps that between visits. Below 960 px it becomes a drawer behind
- * the menu button instead.
+ * card holding a 44 px top bar and the page. The sidebar collapses to a thin
+ * rail of icons, and the browser keeps that between visits. Below 960 px it
+ * becomes a drawer behind the menu button instead.
  */
 export function AppShell({
   me,
@@ -34,12 +34,13 @@ export function AppShell({
 }) {
   const [drawer, setDrawer] = useState(false);
   const [sideOpen, setSideOpen] = useStored("strata-sidebar-open", true);
+  const toggle = sideOpen ? "Collapse the sidebar" : "Expand the sidebar";
   return (
     <div className="app" data-side={sideOpen ? "open" : "closed"}>
       <nav aria-label={navLabel} className="side" data-open={drawer}>
         <div className="ws">
           {me ? (
-            <Link href="/" className="min-w-0 flex-1">
+            <Link href="/" className="min-w-0 flex-1" title={sideOpen ? undefined : "To review"}>
               <Logo />
               <span className="truncate">Strata</span>
             </Link>
@@ -53,14 +54,14 @@ export function AppShell({
           <button
             type="button"
             className="ib side-hide"
-            aria-label="Collapse the sidebar"
-            title="Collapse the sidebar"
-            onClick={() => setSideOpen(false)}
+            aria-label={toggle}
+            title={toggle}
+            onClick={() => setSideOpen(!sideOpen)}
           >
             <Icon name="panel-left" />
           </button>
         </div>
-        {nav}
+        <Rail.Provider value={!sideOpen}>{nav}</Rail.Provider>
         <SideFooter me={me} />
       </nav>
       <div className="main">
@@ -74,17 +75,6 @@ export function AppShell({
           >
             <Icon name="menu" />
           </button>
-          {!sideOpen && (
-            <button
-              type="button"
-              className="ib side-show"
-              aria-label="Expand the sidebar"
-              title="Expand the sidebar"
-              onClick={() => setSideOpen(true)}
-            >
-              <Icon name="panel-left" />
-            </button>
-          )}
           {top}
           <span className="flex-1" />
           {tools?.top}
@@ -95,18 +85,32 @@ export function AppShell({
   );
 }
 
+/** True while the sidebar is the thin rail, where a row shows only its icon. */
+const Rail = createContext(false);
+
+/** Whether the sidebar is the rail, so that a row can show its label as a tooltip. */
+export function useRail() {
+  return useContext(Rail);
+}
+
 function SideFooter({ me }: { me: MeResponse | undefined }) {
   return (
     <div className="side-foot">
       {me ? (
         <>
           {me.avatarUrl && <img src={me.avatarUrl} alt="" className="size-4 rounded-full" />}
-          <span className="min-w-0 flex-1 truncate text-muted">{me.login}</span>
+          <span className="who min-w-0 flex-1 truncate text-muted">{me.login}</span>
         </>
       ) : (
-        <span className="min-w-0 flex-1 truncate">The CLI wrote this report</span>
+        <span className="who min-w-0 flex-1 truncate">The CLI wrote this report</span>
       )}
-      <button type="button" className="ib" aria-label="Switch theme" onClick={toggleTheme}>
+      <button
+        type="button"
+        className="ib"
+        aria-label="Switch theme"
+        title="Switch theme"
+        onClick={toggleTheme}
+      >
         <Icon name="theme" />
       </button>
       {me && (
@@ -156,6 +160,8 @@ export function HomeNav({
   page?: "review" | "yours" | "reviewed" | "usage" | "settings";
 }) {
   const changes = useQuery({ queryKey: ["changes"], queryFn: api.changes });
+  const rail = useRail();
+  const tip = (label: string) => (rail ? label : undefined);
   const repos = [
     ...new Set([...(current ? [current] : []), ...(changes.data ?? []).map((c) => c.repo)]),
   ];
@@ -164,30 +170,43 @@ export function HomeNav({
       <Link
         href="/"
         className="nrow"
+        title={tip("To review")}
         aria-current={current === null && page === "review" ? "page" : undefined}
       >
         <Icon name="review" />
         <span className="nl">To review</span>
       </Link>
-      <Link href="/yours" className="nrow" aria-current={page === "yours" ? "page" : undefined}>
+      <Link
+        href="/yours"
+        className="nrow"
+        title={tip("Your PRs")}
+        aria-current={page === "yours" ? "page" : undefined}
+      >
         <Icon name="pr" />
         <span className="nl">Your PRs</span>
       </Link>
       <Link
         href="/reviewed"
         className="nrow"
+        title={tip("Reviewed")}
         aria-current={page === "reviewed" ? "page" : undefined}
       >
         <Icon name="check" />
         <span className="nl">Reviewed</span>
       </Link>
-      <Link href="/usage" className="nrow" aria-current={page === "usage" ? "page" : undefined}>
+      <Link
+        href="/usage"
+        className="nrow"
+        title={tip("Usage")}
+        aria-current={page === "usage" ? "page" : undefined}
+      >
         <Icon name="chart" />
         <span className="nl">Usage</span>
       </Link>
       <Link
         href="/settings"
         className="nrow"
+        title={tip("Settings")}
         aria-current={page === "settings" ? "page" : undefined}
       >
         <Icon name="sliders" />
