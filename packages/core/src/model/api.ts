@@ -180,6 +180,21 @@ export interface RepoSettingsResponse {
   claudeAvailable: boolean;
 }
 
+/** The local Claude Code that Strata starts, and the account it is signed in to. */
+export interface ClaudeCodeStatus {
+  /** False when the command is not found or does not answer. */
+  installed: boolean;
+  signedIn: boolean;
+  /** True when signed in with a Claude plan, not an API key. */
+  plan: boolean;
+  /** The plan's type as Claude Code names it, such as "team" or "max". */
+  planType: string | null;
+  /** The account's email address. Shown in Settings only; Strata does not store or log it. */
+  email: string | null;
+  /** CLAUDE_CONFIG_DIR, when Strata's Claude Code has its own folder and sign-in. */
+  configDir: string | null;
+}
+
 /** Which backend runs Strata's Claude calls on this server. */
 export interface ClaudeSettingsResponse {
   /** "subscription": your own Claude plan, through the Claude Code on this machine. */
@@ -189,7 +204,7 @@ export interface ClaudeSettingsResponse {
   /** Whether the server has an Anthropic API key, for the API backend and as the fallback. */
   apiKey: boolean;
   /** The local Claude Code, from `claude auth status`; null when planAllowed is false. */
-  claudeCode: { installed: boolean; signedIn: boolean; plan: boolean } | null;
+  claudeCode: ClaudeCodeStatus | null;
   /** The model for review runs, and the ones Settings offers. */
   reviewModel: string;
   reviewModels: string[];

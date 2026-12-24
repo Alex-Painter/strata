@@ -14,7 +14,14 @@ import { engineFactory } from "./engines.js";
 import { RunQueue } from "./runs.js";
 
 const migrations = fileURLToPath(new URL("../drizzle", import.meta.url));
-const SIGNED_IN = { installed: true, signedIn: true, plan: true };
+const SIGNED_IN = {
+  installed: true,
+  signedIn: true,
+  plan: true,
+  planType: "team",
+  email: "dev@example.com",
+  configDir: null,
+};
 
 let dataDir: string;
 const closers: Array<() => void> = [];

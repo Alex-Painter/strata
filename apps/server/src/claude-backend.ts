@@ -5,9 +5,9 @@
  * always uses the API key. The model for review runs is chosen there too, on
  * any server.
  */
+import type { ClaudeCodeStatus } from "@strata/core/model";
 import {
   type ClaudeBackend,
-  type ClaudeCodeStatus,
   type ClaudeSettings,
   DEFAULT_MODELS,
   loadClaudeSettings,
@@ -61,6 +61,13 @@ export function claudeChoice(
     status: () =>
       planAllowed
         ? readStatus()
-        : Promise.resolve({ installed: false, signedIn: false, plan: false }),
+        : Promise.resolve({
+            installed: false,
+            signedIn: false,
+            plan: false,
+            planType: null,
+            email: null,
+            configDir: null,
+          }),
   };
 }

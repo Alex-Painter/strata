@@ -3,7 +3,6 @@ export { CHAT_PROMPT_VERSION, checkCitations } from "./chat/chat.js";
 export {
   type ClaudeCodeAsk,
   ClaudeCodeError,
-  type ClaudeCodeStatus,
   createClaudeCodeAsk,
   readClaudeCodeStatus,
 } from "./claude-code.js";

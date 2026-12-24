@@ -5,7 +5,7 @@ On a local Strata, Claude calls (layers, summaries, the why, reviews and Ask) ca
 ## Sub-features
 
 - `choice` is `region "Claude"` on `/settings`: `radio "Use my Claude plan …"` and `radio "Use the API key …"`. The choice is kept in `<data>/settings/claude.json` and applies to the next call, with no restart.
-- `status` is `status "Claude Code status"`, shown when the plan is chosen: not installed, not signed in, signed in with an API key, or signed in with your plan.
+- `status` is `status "Claude Code status"`, shown when the plan is chosen: not installed, not signed in, signed in with an API key, or `Signed in to your <Team> plan as <email>.` With `CLAUDE_CONFIG_DIR` set, it also names that folder, and the sign-in command includes it. Leave the email out of saved evidence.
 - `ask` runs Ask through `claude -p`, with Ask's tools served by an MCP server on 127.0.0.1. The Ask panel looks the same as on the API key.
 - `fallback`: when `claude` fails, the server log says `Claude Code failed, using the API key instead: <why>` (Ask: `… for Ask instead`), and the Usage page counts it.
 - `api` is `GET /api/claude` and `POST /api/claude` with `{"backend":"api"|"subscription"}`. Another value answers 400; the plan in production answers 403.
