@@ -21,6 +21,12 @@ import {
 } from "../github/graphql.js";
 import { GitHubError, type GitHubPort } from "../github/port.js";
 import {
+  type CommentNode,
+  PR_THREADS_QUERY,
+  type PrThreadsNode,
+  type PrThreadsPage,
+} from "../github/pr-threads.js";
+import {
   APPROVE_MUTATION,
   type ApprovePage,
   PR_REVIEW_QUERY,
@@ -41,7 +47,8 @@ export interface FakeGitHub extends GitHubPort {
       | "approve"
       | "submit-review"
       | "status"
-      | "text";
+      | "text"
+      | "threads";
     variables: Record<string, unknown>;
   }[];
   prs: PrNode[];
@@ -53,6 +60,10 @@ export interface FakeGitHub extends GitHubPort {
   verification: Record<number, Partial<VerificationNode>>;
   /** Reviews by PR number, oldest first. Approvals sent through the fake land here. */
   reviews: Record<number, FakeReview[]>;
+  /** Replies on the PR's line comments sent through the fake, by PR number and comment body. */
+  replies: Record<number, { to: string; by: string; body: string }[]>;
+  /** Comments on the PR as a whole, by PR number. */
+  comments: Record<number, { by: string; body: string }[]>;
   /** An error GitHub gives for an approval of the PR, such as a missing permission. */
   refuseApproval: Record<number, string>;
 }
@@ -98,6 +109,8 @@ export function fakeGitHub(
     verification: {},
     reviews: {},
     refuseApproval: {},
+    replies: {},
+    comments: {},
     async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
       if (query === VIEWER_QUERY) {
         const page: ViewerPage = { viewer: { login: fake.viewer } };
@@ -133,6 +146,15 @@ export function fakeGitHub(
       }
       if (`${variables.owner}/${variables.name}` !== repo) {
         return { repository: null } as T;
+      }
+      if (query === PR_THREADS_QUERY) {
+        fake.calls.push({ query: "threads", variables });
+        const node = fake.prs.find((pr) => pr.number === variables.number);
+        const page: PrThreadsPage = {
+          viewer: { login: fake.viewer },
+          repository: { pullRequest: node ? threadsNode(fake, node) : null },
+        };
+        return page as T;
       }
       if (query.startsWith("query StrataPrStatus")) {
         fake.calls.push({ query: "status", variables });
@@ -238,6 +260,41 @@ function reviewNode(fake: FakeGitHub, repo: string, pr: PrNode): ReviewNode {
           commit: { oid: latest.commit },
         }
       : null,
+  };
+}
+
+/** The PR's conversation: reviews sent through the fake, with the replies and comments a test adds. */
+function threadsNode(fake: FakeGitHub, pr: PrNode): PrThreadsNode {
+  const n = pr.number;
+  const node = (id: string, by: string, body: string): CommentNode => ({
+    id: `${id}_${n}`,
+    body,
+    author: { login: by },
+  });
+  const reviews = fake.reviews[n] ?? [];
+  return {
+    number: n,
+    author: pr.author,
+    reviewThreads: {
+      nodes: reviews.flatMap((review, r) =>
+        (review.threads ?? []).map((thread, t) => ({
+          isResolved: false,
+          path: thread.path,
+          line: thread.line,
+          originalLine: thread.line,
+          comments: {
+            nodes: [
+              node(`T${r}.${t}`, review.by, thread.body),
+              ...(fake.replies[n] ?? [])
+                .filter((reply) => reply.to === thread.body)
+                .map((reply, i) => node(`T${r}.${t}.${i}`, reply.by, reply.body)),
+            ],
+          },
+        })),
+      ),
+    },
+    reviews: { nodes: reviews.map((review, r) => node(`R${r}`, review.by, review.body ?? "")) },
+    comments: { nodes: (fake.comments[n] ?? []).map((c, i) => node(`C${i}`, c.by, c.body)) },
   };
 }
 

@@ -2,10 +2,12 @@ import type { Engine } from "@strata/engine";
 import type { AssignedSearch } from "./assigned.js";
 import type { GitHubOAuth } from "./auth/github.js";
 import type { Billing } from "./billing.js";
+import type { ClaudeChoice } from "./claude-backend.js";
 import type { ServerConfig } from "./config.js";
 import type { Db } from "./db/client.js";
 import type { Jobs } from "./jobs.js";
 import type { PrStatusRefresher } from "./pr-status.js";
+import type { ReviewQueue } from "./review-queue.js";
 import type { RunQueue } from "./runs.js";
 import type { StackCache } from "./stack-cache.js";
 
@@ -28,6 +30,8 @@ export interface AppDeps {
   /** The engine that reads GitHub as this user. */
   engineFor: (userId: string) => Engine;
   runs: RunQueue;
+  /** Review runs; tests pass their own to wait for one. */
+  reviews?: ReviewQueue;
   /** Finds the Changes GitHub lists for the user. */
   assigned: AssignedSearch;
   /** For slow requests (the first read of a repo); tests pass a short wait. */
@@ -36,6 +40,8 @@ export interface AppDeps {
   stackCache?: StackCache;
   /** Reads the PRs' GitHub status again; tests pass one with their own clock. */
   prStatus?: PrStatusRefresher;
+  /** The Claude backend chosen in Settings; tests without one get the config's. */
+  claude?: ClaudeChoice;
   /** The real spend from Anthropic's Admin API; tests pass their own. */
   billing?: Billing;
 }

@@ -30,6 +30,16 @@ describe("parseCommand", () => {
     });
   });
 
+  it("parses review, which prints and so takes no output paths", () => {
+    expect(parseCommand(["review", "a/b#1", "--data-dir", "d"])).toEqual({
+      kind: "review",
+      input: "a/b#1",
+      sources: [],
+      dataDir: "d",
+    });
+    expect(() => parseCommand(["review", "a/b#1", "--out", "p.html"])).toThrow(UsageError);
+  });
+
   it("leaves the input and the output paths unset when they aren't given", () => {
     expect(parseCommand(["analyze"])).toEqual({ kind: "analyze", sources: [] });
     expect(parseCommand(["analyze", "--repo-path", "~/w/app", "--out", "p.html"])).toEqual({
@@ -49,7 +59,7 @@ describe("parseCommand", () => {
   });
 
   it("rejects unknown commands, flags and extra arguments", () => {
-    expect(() => parseCommand(["review", "a/b#1"])).toThrow(UsageError);
+    expect(() => parseCommand(["merge", "a/b#1"])).toThrow(UsageError);
     expect(() => parseCommand(["analyze", "a/b#1", "--nope"])).toThrow(UsageError);
     expect(() => parseCommand(["analyze", "a/b#1", "extra"])).toThrow(UsageError);
   });

@@ -37,6 +37,7 @@ import {
 import { commitUrl, shortOid } from "../lib/github";
 import { revisedBy } from "../lib/provenance";
 import type { ApprovalsView } from "./Approve";
+import { FindingList, RunReview } from "./Findings";
 import { changeLayers, filesIn, plural, type ScopedDiff } from "./model";
 import { ReviewBox } from "./Review";
 
@@ -58,6 +59,8 @@ export interface OverviewProps {
   onLayer: (layer: LayerId) => void;
   onScope: (pr: number | null) => void;
   matrix: boolean;
+  /** Opens a hunk in its layer, in the whole stack when it is there, else in its PR. */
+  onCite: (id: string) => void;
 }
 
 /** Says what a run is doing, or why there's no report, above whatever's on the canvas. */
@@ -114,11 +117,17 @@ export function StackOverview({
   stack,
   summary,
   pickError,
+  approvals,
+  changeId,
   ...props
 }: OverviewProps & {
   stack: Stack;
   summary: StackSummary;
   pickError: string | null;
+  /** Approvals on GitHub; absent on the CLI's page. */
+  approvals?: ApprovalsView | undefined;
+  /** The server's Change, for review runs; absent on the CLI's page. */
+  changeId?: string | undefined;
 }) {
   const { report } = props;
   const path = stack.selectedPath;
@@ -145,6 +154,14 @@ export function StackOverview({
         </p>
       )}
       <Issues repo={stack.repo} issues={issues} />
+      {changeId && (
+        <RunReview
+          changeId={changeId}
+          report={report}
+          approvals={approvals}
+          onScope={props.onScope}
+        />
+      )}
       {report.change.revisions && (
         <>
           {props.matrix && (
@@ -351,6 +368,16 @@ export function PrOverview({
           pr={pr.number}
           approvals={approvals}
           onReviewed={approvals.update}
+        />
+      )}
+      {changeId && (
+        <FindingList
+          changeId={changeId}
+          report={props.report}
+          pr={pr.number}
+          approvals={approvals}
+          onCite={props.onCite}
+          onScope={props.onScope}
         />
       )}
 

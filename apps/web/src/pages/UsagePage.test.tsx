@@ -24,6 +24,8 @@ const usage = (days: number): UsageResponse => ({
     { task: "layers", models: ["claude-haiku-5-5"], ...totals(0.3, 2, 2) },
   ],
   byModel: [],
+  byBackend: [],
+  fallbacks: 0,
   byDay: [{ day: today, costByTask: { "whole-summary": 1.2, layers: 0.3 }, ...totals(1.5, 3, 2) }],
   byChange: [
     { changeId: "chg_1", repo: "acme/app", title: "Add billing", ...totals(1.4) },

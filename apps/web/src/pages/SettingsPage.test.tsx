@@ -5,8 +5,15 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SettingsPage } from "./SettingsPage";
 
 let send = false;
+const REVIEWS = {
+  reviewModel: "claude-sonnet-5-6",
+  reviewModels: ["claude-sonnet-5-6", "claude-opus-5-6"],
+};
+const NO_PLAN = { backend: "api", planAllowed: false, apiKey: true, claudeCode: null, ...REVIEWS };
+let claude: Record<string, unknown> = NO_PLAN;
 beforeEach(() => {
   send = false;
+  claude = { ...NO_PLAN };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -18,6 +25,10 @@ beforeEach(() => {
           lastFinishedAt: null,
           errors: [],
         });
+      }
+      if (url === "/api/claude") {
+        if (init?.method === "POST") Object.assign(claude, JSON.parse(String(init.body)));
+        return Response.json(claude);
       }
       if (url === "/api/repos/acme/app/settings") {
         if (init?.method === "POST") send = JSON.parse(String(init.body)).sendCodeToAnthropic;
@@ -88,5 +99,67 @@ it("turns the paper texture on and off, and the browser keeps it", async () => {
   act(() => paper.click());
   expect(document.documentElement.dataset.paper).toBeUndefined();
   expect(localStorage.getItem("strata-paper")).toBe("off");
+  act(() => root.unmount());
+});
+
+function renderSettings() {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  act(() =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SettingsPage me={{ login: "alex", name: null, avatarUrl: null }} />
+      </QueryClientProvider>,
+    ),
+  );
+  return { container, root };
+}
+
+it("switches Claude to your own plan and says whether Claude Code is signed in", async () => {
+  claude = {
+    backend: "api",
+    planAllowed: true,
+    apiKey: true,
+    claudeCode: { installed: true, signedIn: false, plan: false },
+    ...REVIEWS,
+  };
+  const { container, root } = renderSettings();
+  await flush();
+  const radio = (label: string) =>
+    [...container.querySelectorAll("label")]
+      .find((l) => l.textContent?.startsWith(label))
+      ?.querySelector("input") as HTMLInputElement;
+  expect(radio("Use the API key").checked).toBe(true);
+  expect(container.querySelector('[aria-label="Claude Code status"]')).toBeNull();
+  act(() => radio("Use my Claude plan").click());
+  await flush();
+  expect(claude.backend).toBe("subscription");
+  expect(radio("Use my Claude plan").checked).toBe(true);
+  expect(container.querySelector('[aria-label="Claude Code status"]')?.textContent).toBe(
+    "Claude Code is not signed in. Run claude in a terminal and sign in. Until then, Strata uses the API key.",
+  );
+  act(() => root.unmount());
+});
+
+it("switches the model for review runs, also where a plan is not allowed", async () => {
+  const { container, root } = renderSettings();
+  await flush();
+  const radio = (label: string) =>
+    [...container.querySelectorAll('[aria-label="Review model"] label')]
+      .find((l) => l.textContent?.startsWith(label))
+      ?.querySelector("input") as HTMLInputElement;
+  expect(radio("Sonnet 5.6").checked).toBe(true);
+  act(() => radio("Opus 5.6").click());
+  await flush();
+  expect(claude.reviewModel).toBe("claude-opus-5-6");
+  expect(radio("Opus 5.6").checked).toBe(true);
+  act(() => root.unmount());
+});
+
+it("hides the Claude backend where a plan is not allowed", async () => {
+  const { container, root } = renderSettings();
+  await flush();
+  expect(container.querySelector('[aria-label="Claude"]')).toBeNull();
   act(() => root.unmount());
 });

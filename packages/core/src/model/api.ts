@@ -180,6 +180,21 @@ export interface RepoSettingsResponse {
   claudeAvailable: boolean;
 }
 
+/** Which backend runs Strata's Claude calls on this server. */
+export interface ClaudeSettingsResponse {
+  /** "subscription": your own Claude plan, through the Claude Code on this machine. */
+  backend: "api" | "subscription";
+  /** False in production: a Claude plan is for a local Strata only. */
+  planAllowed: boolean;
+  /** Whether the server has an Anthropic API key, for the API backend and as the fallback. */
+  apiKey: boolean;
+  /** The local Claude Code, from `claude auth status`; null when planAllowed is false. */
+  claudeCode: { installed: boolean; signedIn: boolean; plan: boolean } | null;
+  /** The model for review runs, and the ones Settings offers. */
+  reviewModel: string;
+  reviewModels: string[];
+}
+
 /** Where the search for your assigned PRs stands. */
 export interface AssignedStatus {
   /** The repos Strata searches. */
@@ -244,6 +259,11 @@ export interface UsageModelRow extends UsageTotals {
   model: string;
 }
 
+/** Requests by who pays: your own Claude plan ($0 here), or the API key. */
+export interface UsageBackendRow extends UsageTotals {
+  backend: "api" | "subscription";
+}
+
 /** One UTC day, with the cost of each task on that day. */
 export interface UsageDayRow extends UsageTotals {
   day: string;
@@ -258,13 +278,17 @@ export interface UsageChangeRow extends UsageTotals {
   title: string | null;
 }
 
-/** What Strata sent to Claude in a period, grouped four ways. Every list is sorted by cost, days newest first. */
+/** What Strata sent to Claude in a period, grouped five ways. Every list is sorted by cost, days newest first. */
 export interface UsageSummary {
   /** ISO time; the period runs from here to now. */
   since: string;
   total: UsageTotals;
   byTask: UsageTaskRow[];
   byModel: UsageModelRow[];
+  /** Cached answers are left out: they used neither. */
+  byBackend: UsageBackendRow[];
+  /** API key requests made because the Claude plan did not answer. */
+  fallbacks: number;
   byDay: UsageDayRow[];
   byChange: UsageChangeRow[];
 }

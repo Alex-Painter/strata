@@ -58,6 +58,21 @@ export function formatUsage(entries: UsageEntry[], since: Date, dataDir: string)
       summary.byDay.map((r) => [r.day, r]),
     ),
   ];
+  if (summary.fallbacks > 0 || summary.byBackend.some((r) => r.backend === "subscription")) {
+    out.push(
+      "",
+      ...table(
+        "Paid by",
+        summary.byBackend.map((r) => [r.backend === "subscription" ? "Claude plan" : "API key", r]),
+      ),
+    );
+    if (summary.fallbacks > 0) {
+      out.push(
+        "",
+        `Requests that used the API key because the Claude plan did not answer: ${summary.fallbacks}.`,
+      );
+    }
+  }
   if (t.unpriced > 0) {
     out.push(
       "",

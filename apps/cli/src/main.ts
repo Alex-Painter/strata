@@ -1,12 +1,12 @@
 #!/usr/bin/env -S npx tsx
 /**
- * strata: analyse a stack from the terminal, list a repo's stacks, or show
+ * strata: analyse or review a stack from the terminal, list a repo's stacks, or show
  * what Strata spent on Claude.
  * `analyze` prints each PR's diff and the whole-stack diff in brief, then
  * writes the review page and the full report as JSON (see html.ts for where).
  */
-import { parseChangeInput } from "@strata/core";
-import { readCheckout } from "@strata/engine";
+import { type ChangeReport, parseChangeInput, reviewMarkdown, reviewSkip } from "@strata/core";
+import { type Engine, readCheckout } from "@strata/engine";
 import { type Command, parseCommand, resolvePaths, USAGE, UsageError } from "./args.js";
 import { cliEngine, dataDirOf } from "./engine.js";
 import {
@@ -38,15 +38,62 @@ async function stacks(command: Extract<Command, { kind: "stacks" }>): Promise<vo
   }
 }
 
-async function run(command: Extract<Command, { kind: "analyze" }>, cwd: string): Promise<void> {
+/** The findings of one review, as Markdown on stdout. Nothing goes to GitHub. */
+async function review(engine: Engine, report: ChangeReport): Promise<void> {
+  const { repo } = report.change;
+  const path = report.stack?.selectedPath ?? [];
+  if (repo.kind !== "github" || path.length === 0) {
+    throw new UsageError("review must have a stack or a PR.");
+  }
+  const reads = await Promise.all(
+    path.map((number) => engine.readPr(`${repo.owner}/${repo.name}`, number)),
+  );
+  const skip = reads.flatMap(({ pr }) => {
+    const reason = reviewSkip(pr);
+    return reason ? [{ pr: pr.number, reason }] : [];
+  });
+  if (skip.length === path.length) {
+    throw new Error("Every PR on this path is approved by you or closed.");
+  }
+  const outcome = await engine.reviewChange({
+    report,
+    skip,
+    previous: null,
+    round: 1,
+    onProgress: progressPrinter(),
+  });
+  process.stdout.write(
+    reviewMarkdown(report, {
+      ...outcome,
+      id: "",
+      changeId: "",
+      number: 1,
+      skipped: skip,
+      createdAt: new Date().toISOString(),
+      checkedAt: null,
+      findings: outcome.findings.map((finding) => ({
+        ...finding,
+        id: finding.label,
+        commentState: null,
+        commentUrl: null,
+      })),
+    }),
+  );
+}
+
+async function run(
+  command: Extract<Command, { kind: "analyze" | "review" }>,
+  cwd: string,
+): Promise<void> {
   const dataDir = dataDirOf(command.dataDir);
+  const reviewing = command.kind === "review";
   // Checked before the analysis, which can take minutes, and again once the
-  // default paths are known.
+  // default paths are known. A review writes no page, so it needs no template.
   await refuseCheckouts([
     command.out ?? reportsDir(dataDir),
     ...(command.json ? [command.json] : []),
   ]);
-  const template = await readTemplate();
+  const template = reviewing ? "" : await readTemplate();
 
   let checkout = command.repoPath;
   let raw = command.input;
@@ -74,7 +121,12 @@ async function run(command: Extract<Command, { kind: "analyze" }>, cwd: string):
       : undefined;
   // TODO(milestone 1): read command.sources into redacted context sources.
   const engine = cliEngine({ dataDir, ...(checkouts ? { checkouts } : {}) });
-  const report = await engine.analyzeChange(input, { onProgress: progressPrinter() });
+  const report = await engine.analyzeChange(input, {
+    onProgress: progressPrinter(),
+    // A review reads the code, not the summaries, so it does not pay for them.
+    deferSummaries: reviewing,
+  });
+  if (reviewing) return review(engine, report);
   process.stdout.write(formatReport(report));
 
   const paths = reportPaths(dataDir, report, {

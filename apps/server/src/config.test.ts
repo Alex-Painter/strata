@@ -58,6 +58,18 @@ describe("loadConfig", () => {
     );
   });
 
+  it("runs on the Claude plan only outside production", () => {
+    expect(loadConfig(PRODUCTION).claudeBackend).toBe("api");
+    expect(
+      loadConfig({ DEV_AUTH_BYPASS: "1", STRATA_CLAUDE_BACKEND: "subscription" }).claudeBackend,
+    ).toBe("subscription");
+    const production = loadConfig({ ...PRODUCTION, STRATA_CLAUDE_BACKEND: "subscription" });
+    expect(production.claudeBackend).toBe("api");
+    expect(production.warnings).toContain(
+      "STRATA_CLAUDE_BACKEND=subscription is ignored in production. A Claude plan is for local use only.",
+    );
+  });
+
   it("runs locally with only the dev bypass", () => {
     const config = loadConfig({ DEV_AUTH_BYPASS: "1", DEV_GITHUB_LOGIN: "alex" });
     expect(config.devBypass).toEqual({ login: "alex", githubToken: null });

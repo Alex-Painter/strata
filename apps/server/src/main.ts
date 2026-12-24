@@ -6,9 +6,11 @@ import { createApp } from "./app.js";
 import { AssignedSearch, searchedUsers } from "./assigned.js";
 import { createGitHubOAuth } from "./auth/github.js";
 import { backfillPathPrs, backfillTitles } from "./change-store.js";
+import { claudeChoice } from "./claude-backend.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { openDatabase } from "./db/client.js";
 import { engineFactory } from "./engines.js";
+import { ReviewQueue } from "./review-queue.js";
 import { RunQueue } from "./runs.js";
 
 // Both src/main.ts (tsx) and dist/main.js (bundle) sit one level below
@@ -36,8 +38,10 @@ const { db, close } = openDatabase(
 );
 backfillPathPrs(db);
 backfillTitles(db);
-const engineFor = engineFactory(config, db);
+const claude = claudeChoice(config);
+const engineFor = engineFactory(config, db, {}, claude);
 const runs = new RunQueue(db, engineFor);
+const reviews = new ReviewQueue(db, engineFor);
 const assigned = new AssignedSearch(db, engineFor, runs, config.assignedRepos);
 const app = createApp({
   config,
@@ -45,7 +49,9 @@ const app = createApp({
   oauth: createGitHubOAuth(config),
   engineFor,
   runs,
+  reviews,
   assigned,
+  claude,
 });
 if (config.assignedRepos.length > 0) {
   assigned.every(() => searchedUsers(db, Boolean(config.devBypass)), SEARCH_EVERY_MS);
@@ -57,7 +63,7 @@ const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     config.webDist && existsSync(config.webDist) ? config.webDist : "not built (API only)";
   console.log(
     `[strata] Listening on :${info.port} | public URL ${config.publicUrl.origin} | data ${config.dataDir} | ` +
-      `sign-in ${signIn} | assigned PRs from ${config.assignedRepos.join(", ") || "nowhere"} | LLM ${config.anthropicApiKey ? "on" : "off"} | web ${web}`,
+      `sign-in ${signIn} | assigned PRs from ${config.assignedRepos.join(", ") || "nowhere"} | LLM ${claude.get() === "subscription" ? "Claude plan" : config.anthropicApiKey ? "API key" : "off"} | web ${web}`,
   );
 });
 

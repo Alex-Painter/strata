@@ -1,8 +1,9 @@
 import { join } from "node:path";
 import type { ChangeInput, ChangeReport, PrIndex, RepoRef } from "@strata/core";
 import type { CreateEngine, EngineConfig } from "./api.js";
-import { runChat } from "./chat/chat.js";
+import { type ChatTools, runChat } from "./chat/chat.js";
 import { type ReadFile, resolveAnchors } from "./chat/context.js";
+import { runChatOnPlan } from "./chat/plan-chat.js";
 import { NotImplementedError } from "./errors.js";
 import { RepoCache } from "./git/cache.js";
 import { git } from "./git/run.js";
@@ -12,11 +13,13 @@ import { createGitHubPort, GitHubError, type GitHubPort } from "./github/port.js
 import { loadPrIndex, splitRepo } from "./github/pr-index.js";
 import { readPrStatus } from "./github/pr-status.js";
 import { readPrTexts } from "./github/pr-text.js";
+import { readPrThreads } from "./github/pr-threads.js";
 import { approvePr, readLivePr, submitReview } from "./github/reviews.js";
 import { createLlmLayerJudge, type LayerJudge } from "./layers/judge.js";
 import { type AskJson, cachedAsk, createLlm, type LlmSettings, tagUsage } from "./llm.js";
 import { serialize } from "./lock.js";
 import { rangeReport, resolveRangeChange } from "./range.js";
+import { runReview } from "./review/review.js";
 import { loadRepoSettings, type RepoSettings } from "./settings.js";
 import {
   resolveStackChange,
@@ -40,6 +43,10 @@ export const createEngine: CreateEngine = (config) => {
           .join(", ")})`
       : "LLM steps disabled: there is no Anthropic API key",
   );
+  if (runLlm?.claudeCode)
+    config.log?.(
+      `Claude plan backend on: layers, summaries, reviews and Ask run through the local Claude Code${runLlm.client ? ", with the API key as fallback" : ""}`,
+    );
 
   return {
     discoverStacks(repo, options = {}) {
@@ -133,16 +140,8 @@ export const createEngine: CreateEngine = (config) => {
     async *chat(request) {
       const { report } = request;
       const repo = reportRepo(report);
-      const settings = await loadRepoSettings(config.dataDir, repo);
-      if (!runLlm) throw new ChatUnavailableError("Strata does not have an Anthropic API key.");
-      if (!settings.sendCodeToAnthropic) {
-        throw new ChatUnavailableError(
-          `The settings of ${repo} do not let Strata send its code to Claude.`,
-        );
-      }
+      const llm = await codeAllowed(repo);
       const readFile = await reportFiles(config, report);
-      const head = report.change.revisions?.head;
-      const gitDir = (await openCache(config, repo)).gitDir;
       const history = await Promise.all(
         request.history.map(async (message) => ({
           message,
@@ -150,17 +149,14 @@ export const createEngine: CreateEngine = (config) => {
         })),
       );
       const path = report.stack?.selectedPath ?? report.parts.map((part) => part.pr);
-      const readPr = async (pr: number) =>
-        (await readPrTexts(githubPort(config), repo, [pr]))[0] ?? null;
       // Live, so an edited description reaches the next question. A failure costs only the descriptions.
       const descriptions = await readPrTexts(githubPort(config), repo, path).catch((error) => {
         config.log?.(`Cannot read the PR descriptions of ${repo}: ${String(error)}`);
         return null;
       });
-      yield* runChat({
-        client: runLlm.client,
-        model: runLlm.models.chat,
-        recordUsage: tagUsage(runLlm, {
+      const chatRun = {
+        model: llm.models.chat,
+        recordUsage: tagUsage(llm, {
           repo,
           ...(request.changeId ? { changeId: request.changeId } : {}),
         }).recordUsage,
@@ -169,25 +165,77 @@ export const createEngine: CreateEngine = (config) => {
         descriptions,
         text: request.text,
         anchors: await resolveAnchors(report, request.anchors, readFile),
-        tools: {
-          readFile,
-          readPrFile: async (pr, path, side) => {
-            const at = partRevision(report, pr, side);
-            return at ? showFile(gitDir, at, path) : null;
-          },
-          search: async (text, pr) => {
-            const at = pr === undefined ? head : partRevision(report, pr, "head");
-            return at ? grep(gitDir, at, text) : "";
-          },
-          readPr,
-        },
+        tools: await reportTools(config, report, readFile),
         ...(request.signal ? { signal: request.signal } : {}),
+      };
+      if (llm.claudeCode) {
+        // On the Claude plan. A failure before the first word falls back to the API key.
+        let started = false;
+        try {
+          for await (const chunk of runChatOnPlan({
+            ...chatRun,
+            ...(config.claudeCodePath ? { claudePath: config.claudeCodePath } : {}),
+          })) {
+            started = true;
+            yield chunk;
+          }
+          return;
+        } catch (error) {
+          if (started || request.signal?.aborted || !llm.client) throw error;
+          config.log?.(
+            `Claude Code failed, using the API key for Ask instead: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          yield { type: "status", text: "Claude plan unavailable, using the API key" };
+        }
+      }
+      if (!llm.client) throw new ChatUnavailableError("Strata does not have an Anthropic API key.");
+      yield* runChat({
+        ...chatRun,
+        client: llm.client,
+        ...(llm.claudeCode
+          ? { recordUsage: (entry) => chatRun.recordUsage({ ...entry, fallback: true }) }
+          : {}),
+      });
+    },
+    async reviewChange(request) {
+      const { report } = request;
+      const repo = reportRepo(report);
+      const llm = await codeAllowed(repo);
+      const readFile = await reportFiles(config, report);
+      const { gitDir } = await openCache(config, repo);
+      return runReview(request, {
+        llm: tagUsage(llm, {
+          repo,
+          ...(request.changeId ? { changeId: request.changeId } : {}),
+        }),
+        dataDir: config.dataDir,
+        tools: await reportTools(config, report, readFile),
+        readFile,
+        readTexts: (prs) => readPrTexts(githubPort(config), repo, prs),
+        readThreads: (prs) => readPrThreads(githubPort(config), repo, prs),
+        async diffHeads(from, to, paths) {
+          const result = await git(gitDir, ["diff", "--no-color", from, to, "--", ...paths]);
+          return result.code === 0 ? result.stdout : null;
+        },
+        ...(config.claudeCodePath ? { claudePath: config.claudeCodePath } : {}),
       });
     },
   };
+
+  /** Claude, when there is a way to ask it and the repo's settings let its code go out. */
+  async function codeAllowed(repo: string): Promise<LlmSettings> {
+    const settings = await loadRepoSettings(config.dataDir, repo);
+    if (!runLlm) throw new ChatUnavailableError("Strata does not have an Anthropic API key.");
+    if (!settings.sendCodeToAnthropic) {
+      throw new ChatUnavailableError(
+        `The settings of ${repo} do not let Strata send its code to Claude.`,
+      );
+    }
+    return runLlm;
+  }
 };
 
-/** Thrown by chat when Claude cannot be asked about this repo. */
+/** Thrown by chat and by reviews when Claude cannot be asked about this repo. */
 export class ChatUnavailableError extends Error {
   constructor(message: string) {
     super(message);
@@ -214,6 +262,29 @@ async function reportFiles(config: EngineConfig, report: ChangeReport): Promise<
   if (!revisions) return async () => null;
   const cache = await openCache(config, reportRepo(report));
   return (path, side) => showFile(cache.gitDir, revisions[side], path);
+}
+
+/** The read-only tools that Ask and review runs give Claude, inside the report's own repo. */
+async function reportTools(
+  config: EngineConfig,
+  report: ChangeReport,
+  readFile: ReadFile,
+): Promise<ChatTools> {
+  const repo = reportRepo(report);
+  const { gitDir } = await openCache(config, repo);
+  const head = report.change.revisions?.head;
+  return {
+    readFile,
+    readPrFile: async (pr, path, side) => {
+      const at = partRevision(report, pr, side);
+      return at ? showFile(gitDir, at, path) : null;
+    },
+    search: async (text, pr) => {
+      const at = pr === undefined ? head : partRevision(report, pr, "head");
+      return at ? grep(gitDir, at, text) : "";
+    },
+    readPr: async (pr) => (await readPrTexts(githubPort(config), repo, [pr]))[0] ?? null,
+  };
 }
 
 /** Null when the path is not a file at the revision. */

@@ -167,3 +167,21 @@ it("approves a row on the first click", () => {
   expect(document.querySelector("[role=dialog]")).toBeNull();
   expect(sent.map(([list, from]) => [list.map((p) => p.number), from])).toEqual([[[3], 3]]);
 });
+
+it("says how many comments an approval takes with it", () => {
+  const approvals = {
+    ...view([pr(4, { kind: "can-approve" }), pr(5, { kind: "can-approve" })]),
+    commentsOn: (n: number) => (n === 4 ? 2 : 0),
+  };
+  const container = mount(
+    <>
+      <ApproveStack approvals={approvals} />
+      <RowApprove approvals={approvals} pr={4} title="Cache" />
+    </>,
+  );
+  expect(container.textContent).toContain("with 2 comments");
+  expect(button("Approve stack")?.title).toBe("Approve #4 with 2 comments, #5 on GitHub");
+  expect(container.querySelector(".row-act")?.getAttribute("title")).toBe(
+    "Approve #4 with 2 comments on GitHub",
+  );
+});

@@ -18,10 +18,14 @@
  * It also stands in for Claude at POST /v1/messages (fixture-claude.ts): point
  * DEV_ANTHROPIC_BASE_URL at its origin, set any ANTHROPIC_API_KEY, and turn on
  * sendCodeToAnthropic for acme/app in the data folder's settings.
+ *
+ * Two requests act as #10's author, for a second review round: POST /push/10
+ * puts a new commit on it (and on #11, rebased onto it), and POST /reply/10
+ * with { to, body } answers a comment that Strata sent.
  */
 import { createServer } from "node:http";
 import { demoRepo, prNode, StackRepo } from "@strata/engine/testing";
-import { fixtureChat, fixtureClaude, sseOf } from "./fixture-claude.js";
+import { fixtureChat, fixtureClaude, fixtureReview, sseOf } from "./fixture-claude.js";
 
 const remote = await StackRepo.create();
 const demo = await demoRepo(remote);
@@ -293,12 +297,50 @@ if (asked) asked.requestedAt = new Date(Date.now() - 30 * 60_000).toISOString();
 const picture = (label: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#e5e5e5"/><text x="160" y="96" font-family="sans-serif" font-size="20" text-anchor="middle">${label}</text></svg>`;
 
+/** A new commit on #10 that adds a test, with #11 rebased onto it. */
+async function pushToTen() {
+  const before = await remote.tip("b10");
+  const test = lines(
+    "from app.forecast_cache import cache_key",
+    "",
+    "",
+    "def test_cache_key():",
+    '    assert cache_key("a1") == "forecast:v2:a1"',
+    "",
+    "",
+    "def test_cache_keys_differ():",
+    '    assert cache_key("a1") != cache_key("a2")',
+  );
+  const heads = {
+    10: await remote.write("b10", { "tests/test_warm_cache.py": test }),
+    11: await remote.rebase("b11", "b10", before),
+  };
+  for (const [n, oid] of Object.entries(heads)) {
+    await remote.holdPr(Number(n), oid);
+    const pr = demo.github.prs.find((node) => node.number === Number(n));
+    if (pr) Object.assign(pr, { headRefOid: oid, updatedAt: new Date().toISOString() });
+  }
+}
+
 const server = createServer(async (req, res) => {
   const asset = req.method === "GET" ? /^\/assets\/(before|after)\.svg$/.exec(req.url ?? "") : null;
   if (asset) {
     res
       .writeHead(200, { "content-type": "image/svg+xml" })
       .end(picture(asset[1] === "before" ? "Before: 4 s" : "After: from the cache"));
+    return;
+  }
+  if (req.method === "POST" && req.url === "/push/10") {
+    await pushToTen();
+    res.writeHead(204).end();
+    return;
+  }
+  if (req.method === "POST" && req.url === "/reply/10") {
+    const parts: Buffer[] = [];
+    for await (const chunk of req) parts.push(chunk as Buffer);
+    const { to, body } = JSON.parse(Buffer.concat(parts).toString("utf8"));
+    demo.github.replies[10] = [...(demo.github.replies[10] ?? []), { to, by: "alex", body }];
+    res.writeHead(204).end();
     return;
   }
   if (req.method !== "POST" || (req.url !== "/graphql" && req.url !== "/v1/messages")) {
@@ -310,7 +352,9 @@ const server = createServer(async (req, res) => {
   if (req.url === "/v1/messages") {
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (body.stream) {
-      res.writeHead(200, { "content-type": "text/event-stream" }).end(sseOf(fixtureChat(body)));
+      res
+        .writeHead(200, { "content-type": "text/event-stream" })
+        .end(sseOf(fixtureReview(body) ?? fixtureChat(body)));
       return;
     }
     const answer = fixtureClaude(body);

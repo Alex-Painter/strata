@@ -4,7 +4,7 @@ import {
   type ReviewEvent,
   reviewActions,
 } from "@strata/core/model";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Icon } from "../components/Icon";
 import { Spinner } from "../components/Spinner";
@@ -17,6 +17,17 @@ export function useComments(changeId: string) {
     queryKey: ["comments", changeId],
     queryFn: () => api.comments(changeId),
   });
+}
+
+/** The comments waiting in one PR's review. */
+export function pendingFor(comments: ReviewComment[] | undefined, pr: number): ReviewComment[] {
+  return (comments ?? []).filter((c) => c.pr === pr && c.state === "pending");
+}
+
+/** Reads the comments and the findings again: a change to one shows on the other. */
+export function refreshReview(queryClient: QueryClient, changeId: string): void {
+  void queryClient.invalidateQueries({ queryKey: ["comments", changeId] });
+  void queryClient.invalidateQueries({ queryKey: ["review-runs", changeId] });
 }
 
 export function whereOf(comment: Pick<ReviewComment, "path" | "line" | "side">): string {
@@ -54,7 +65,7 @@ export function ReviewBox({
   const comments = useComments(changeId);
   const [summary, setSummary] = useState("");
   const [sent, setSent] = useState<{ url: string; event: ReviewEvent } | null>(null);
-  const pending = (comments.data ?? []).filter((c) => c.pr === number && c.state === "pending");
+  const pending = pendingFor(comments.data, number);
   const pr = approvals.data?.prs.find((p) => p.number === number);
 
   const submit = useMutation({
@@ -71,7 +82,7 @@ export function ReviewBox({
       setSummary("");
       setSent({ url: body.url, event: body.event });
       onReviewed?.(body.approvals);
-      void queryClient.invalidateQueries({ queryKey: ["comments", changeId] });
+      refreshReview(queryClient, changeId);
     },
   });
 
@@ -182,17 +193,17 @@ export function ReviewBox({
 function PendingComment({ comment, changeId }: { comment: ReviewComment; changeId: string }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<string | null>(null);
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["comments", changeId] });
+  const refresh = () => refreshReview(queryClient, changeId);
   const save = useMutation({
     mutationFn: (body: string) => api.updateComment(comment.id, body),
     onSuccess: () => {
       setEditing(null);
-      void refresh();
+      refresh();
     },
   });
   const remove = useMutation({
     mutationFn: () => api.deleteComment(comment.id),
-    onSuccess: () => void refresh(),
+    onSuccess: () => refresh(),
   });
   return (
     <li className="review-comment">
@@ -201,6 +212,7 @@ function PendingComment({ comment, changeId }: { comment: ReviewComment; changeI
           {whereOf(comment)}
         </span>
         {comment.messageId && <span className="text-[12px] text-faint">from Ask</span>}
+        {comment.findingId && <span className="text-[12px] text-faint">from the review</span>}
         <span className="flex-1" />
         {editing === null && (
           <button type="button" className="btn ghost sm" onClick={() => setEditing(comment.body)}>

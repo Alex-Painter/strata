@@ -8,7 +8,7 @@
  * DELETE /comments/:id          a pending comment
  */
 import type { ReviewComment } from "@strata/core/model";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { changes, type PrCommentRow, prComments } from "../db/schema.js";
@@ -33,7 +33,7 @@ export function reviewRoutes(deps: AppDeps) {
       .select()
       .from(prComments)
       .where(and(eq(prComments.changeId, change.id), eq(prComments.ownerId, user.id)))
-      .orderBy(asc(prComments.createdAt), asc(prComments.id))
+      .orderBy(asc(prComments.createdAt), sql`${prComments}.rowid`)
       .all();
     return c.json<ReviewComment[]>(rows.map(commentOf));
   });
@@ -88,6 +88,7 @@ export function commentOf(row: PrCommentRow): ReviewComment {
     side: row.side,
     body: row.body,
     messageId: row.messageId,
+    findingId: row.findingId,
     commitOid: row.commitOid,
     state: row.state,
     url: row.url,

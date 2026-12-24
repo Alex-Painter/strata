@@ -24,6 +24,8 @@ export interface ReviewComment {
   body: string;
   /** The Ask answer that drafted it; null when a person wrote it. */
   messageId: string | null;
+  /** The review finding it was made from; null for the rest. */
+  findingId: string | null;
   /** The head commit the line refers to. */
   commitOid: string | null;
   state: "pending" | "posted";

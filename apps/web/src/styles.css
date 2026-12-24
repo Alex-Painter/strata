@@ -1316,6 +1316,36 @@ code,
   .review-actions > .review-note {
     flex-basis: 100%;
   }
+  /* A review run's findings, each with the tick that adds its comment. */
+  .findings {
+    display: grid;
+    gap: 8px;
+  }
+  .finding {
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .finding[data-live="false"] h3 {
+    color: var(--fg-2);
+    text-decoration: line-through;
+  }
+  .finding-why {
+    display: grid;
+    gap: 2px;
+    margin: 6px 0 0;
+  }
+  .finding-why dt {
+    font-weight: 500;
+  }
+  .finding-why dd {
+    margin: 0 0 8px;
+    color: var(--fg-2);
+  }
+  .pill.fix-now {
+    border-color: color-mix(in srgb, var(--del) 40%, transparent);
+    color: var(--del);
+  }
   /* A comment Ask drafted, under its answer. */
   .ask-draft {
     display: grid;
