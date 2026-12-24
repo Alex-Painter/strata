@@ -71,7 +71,12 @@ function PaperSetting() {
  */
 function ClaudeBackendSetting() {
   const queryClient = useQueryClient();
-  const settings = useQuery({ queryKey: ["claude-settings"], queryFn: api.claudeSettings });
+  const settings = useQuery({
+    queryKey: ["claude-settings"],
+    queryFn: api.claudeSettings,
+    // Back from a terminal, the account can be a different one.
+    refetchOnWindowFocus: true,
+  });
   const save = useMutation({
     mutationFn: api.setClaudeBackend,
     onSuccess: (next) => queryClient.setQueryData(["claude-settings"], next),
@@ -113,6 +118,12 @@ function ClaudeBackendSetting() {
         {data.backend === "subscription" && (
           <span className="text-[13px] text-faint" role="status" aria-label="Claude Code status">
             {claudeCodeLine(data)}
+            {data.claudeCode?.configDir && (
+              <span className="block">
+                Strata has its own sign-in, in{" "}
+                <span className="font-mono text-[12px]">{data.claudeCode.configDir}</span>.
+              </span>
+            )}
           </span>
         )}
         {error && <span className="alert">{error}</span>}
@@ -176,14 +187,23 @@ function claudeCodeLine(data: ClaudeSettingsResponse): string {
     ? " Until then, Strata uses the API key."
     : " Until then, Strata cannot ask Claude.";
   if (!code?.installed) return `Claude Code is not installed on this computer.${fallback}`;
+  // With its own folder, a plain sign-in would change the wrong account.
+  const signIn = `${code.configDir ? `CLAUDE_CONFIG_DIR=${shellQuote(code.configDir)} ` : ""}claude auth login`;
   if (!code.signedIn)
-    return `Claude Code is not signed in. Run claude in a terminal and sign in.${fallback}`;
+    return `Claude Code is not signed in. Run ${signIn} in a terminal.${fallback}`;
   if (!code.plan)
-    return "Claude Code is signed in with an API key, not a Claude plan. Run claude in a terminal and sign in with your plan.";
+    return `Claude Code is signed in with an API key, not a Claude plan. Run ${signIn} in a terminal to use your plan.`;
+  const plan = code.planType
+    ? `${code.planType.charAt(0).toUpperCase()}${code.planType.slice(1)} plan`
+    : "Claude plan";
+  const account = `Signed in to your ${plan}${code.email ? ` as ${code.email}` : ""}.`;
   return data.apiKey
-    ? "Claude Code is signed in with your plan. If it fails or you reach a plan limit, Strata uses the API key."
-    : "Claude Code is signed in with your plan.";
+    ? `${account} If it fails or you reach a plan limit, Strata uses the API key.`
+    : account;
 }
+
+const shellQuote = (path: string) =>
+  /^[\w@%+=:,./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`;
 
 /**
  * Whether Claude may read this repo's code. Off by default; it writes the

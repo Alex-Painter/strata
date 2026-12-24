@@ -16,6 +16,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
+import type { ClaudeCodeStatus } from "@strata/core/model";
 
 export interface ClaudeCodeQuestion {
   model: string;
@@ -262,18 +263,10 @@ export async function* claudeCodeLines(
   }
 }
 
-/** Whether the local Claude Code is there and signed in, from `claude auth status`. */
-export interface ClaudeCodeStatus {
-  /** False when the command is not found or does not answer. */
-  installed: boolean;
-  signedIn: boolean;
-  /** True when signed in with a Claude plan, not an API key. */
-  plan: boolean;
-}
-
 /**
- * Asks `claude auth status --json`. Strata reads only `loggedIn` and
- * `authMethod`: never a token, email or organization.
+ * Asks `claude auth status --json`. Strata reads whether it is
+ * signed in, the plan type and the email, so a person can see which account
+ * pays. It never reads a token, and does not store or log the email.
  */
 export async function readClaudeCodeStatus(
   options: { path?: string; timeoutMs?: number } = {},
@@ -286,26 +279,47 @@ export async function readClaudeCodeStatus(
       env: planEnv(process.env),
       timeoutMs: options.timeoutMs ?? 15_000,
     });
-    return parseAuthStatus(stdout);
+    return { ...parseAuthStatus(stdout), configDir: process.env.CLAUDE_CONFIG_DIR || null };
   } catch {
-    return { installed: false, signedIn: false, plan: false };
+    return { ...NOT_SIGNED_IN, installed: false };
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
 }
 
+const NOT_SIGNED_IN: ClaudeCodeStatus = {
+  installed: true,
+  signedIn: false,
+  plan: false,
+  planType: null,
+  email: null,
+  configDir: null,
+};
+
 export function parseAuthStatus(stdout: string): ClaudeCodeStatus {
-  let raw: { loggedIn?: unknown; authMethod?: unknown };
+  let raw: {
+    loggedIn?: unknown;
+    authMethod?: unknown;
+    subscriptionType?: unknown;
+    email?: unknown;
+  };
   try {
     raw = JSON.parse(stdout) as typeof raw;
   } catch {
-    return { installed: true, signedIn: false, plan: false };
+    return NOT_SIGNED_IN;
   }
   const signedIn = raw.loggedIn === true;
   const method = typeof raw.authMethod === "string" ? raw.authMethod : "";
   // With the API key overrides removed, a sign-in that is not an API key is the plan.
   const plan = signedIn && method !== "none" && !/api.?key/i.test(method);
-  return { installed: true, signedIn, plan };
+  const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
+  return {
+    ...NOT_SIGNED_IN,
+    signedIn,
+    plan,
+    planType: plan ? text(raw.subscriptionType) : null,
+    email: signedIn ? text(raw.email) : null,
+  };
 }
 
 /** Runs at most `limit` tasks at once; the rest wait in order. */

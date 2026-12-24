@@ -32,21 +32,27 @@ it.each(['{ "backend": "plan" }', '{ "reviewModel": "gpt" }'])("refuses %s", asy
   expect(() => loadClaudeSettings(dataDir)).toThrow(SettingsError);
 });
 
-it("reads only whether Claude Code is signed in, and how", () => {
-  expect(parseAuthStatus('{"loggedIn":false,"authMethod":"none"}')).toEqual({
+it("reads whether Claude Code is signed in, and to which account", () => {
+  const status = (json: object) => parseAuthStatus(JSON.stringify(json));
+  expect(status({ loggedIn: false, authMethod: "none" })).toMatchObject({
     installed: true,
     signedIn: false,
     plan: false,
+    planType: null,
+    email: null,
   });
-  expect(parseAuthStatus('{"loggedIn":true,"authMethod":"claude.ai","email":"a@b.c"}')).toEqual({
-    installed: true,
-    signedIn: true,
-    plan: true,
-  });
-  expect(parseAuthStatus('{"loggedIn":true,"authMethod":"api_key"}')).toEqual({
-    installed: true,
+  expect(
+    status({
+      loggedIn: true,
+      authMethod: "claude.ai",
+      subscriptionType: "team",
+      email: "dev@example.com",
+    }),
+  ).toMatchObject({ signedIn: true, plan: true, planType: "team", email: "dev@example.com" });
+  expect(status({ loggedIn: true, authMethod: "api_key" })).toMatchObject({
     signedIn: true,
     plan: false,
+    planType: null,
   });
   expect(parseAuthStatus("not json").signedIn).toBe(false);
 });

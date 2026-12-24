@@ -9,6 +9,14 @@ const REVIEWS = {
   reviewModel: "claude-sonnet-5-6",
   reviewModels: ["claude-sonnet-5-6", "claude-opus-5-6"],
 };
+const SIGNED_OUT = {
+  installed: true,
+  signedIn: false,
+  plan: false,
+  planType: null,
+  email: null,
+  configDir: null,
+};
 const NO_PLAN = { backend: "api", planAllowed: false, apiKey: true, claudeCode: null, ...REVIEWS };
 let claude: Record<string, unknown> = NO_PLAN;
 beforeEach(() => {
@@ -121,7 +129,7 @@ it("switches Claude to your own plan and says whether Claude Code is signed in",
     backend: "api",
     planAllowed: true,
     apiKey: true,
-    claudeCode: { installed: true, signedIn: false, plan: false },
+    claudeCode: { ...SIGNED_OUT },
     ...REVIEWS,
   };
   const { container, root } = renderSettings();
@@ -137,7 +145,7 @@ it("switches Claude to your own plan and says whether Claude Code is signed in",
   expect(claude.backend).toBe("subscription");
   expect(radio("Use my Claude plan").checked).toBe(true);
   expect(container.querySelector('[aria-label="Claude Code status"]')?.textContent).toBe(
-    "Claude Code is not signed in. Run claude in a terminal and sign in. Until then, Strata uses the API key.",
+    "Claude Code is not signed in. Run claude auth login in a terminal. Until then, Strata uses the API key.",
   );
   act(() => root.unmount());
 });
@@ -162,4 +170,28 @@ it("hides the Claude backend where a plan is not allowed", async () => {
   await flush();
   expect(container.querySelector('[aria-label="Claude"]')).toBeNull();
   act(() => root.unmount());
+});
+
+it("names the plan and account in use, and the sign-in command for Strata's own folder", async () => {
+  const status = async (code: object) => {
+    claude = {
+      ...NO_PLAN,
+      backend: "subscription",
+      planAllowed: true,
+      claudeCode: { ...SIGNED_OUT, ...code },
+    };
+    const { container, root } = renderSettings();
+    await flush();
+    const text = container.querySelector('[aria-label="Claude Code status"]')?.textContent;
+    act(() => root.unmount());
+    return text;
+  };
+  expect(
+    await status({ signedIn: true, plan: true, planType: "team", email: "dev@example.com" }),
+  ).toBe(
+    "Signed in to your Team plan as dev@example.com. If it fails or you reach a plan limit, Strata uses the API key.",
+  );
+  const own = await status({ configDir: "/Users/dev/.claude-strata" });
+  expect(own).toContain("Run CLAUDE_CONFIG_DIR=/Users/dev/.claude-strata claude auth login in");
+  expect(own).toContain("Strata has its own sign-in, in /Users/dev/.claude-strata.");
 });
