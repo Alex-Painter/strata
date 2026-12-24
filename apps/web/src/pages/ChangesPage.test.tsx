@@ -118,6 +118,7 @@ const stacks = {
         author: "alex",
         additions: 12,
         deletions: 3,
+        comments: { total: 5, threads: 2, resolved: 1 },
         reviewers: [
           { login: "maya", avatarUrl: null, bot: false, state: "approved" },
           { login: "ci-bot", avatarUrl: null, bot: true, state: "commented" },
@@ -126,6 +127,7 @@ const stacks = {
       // Only a bot approved: it still waits for a person.
       pr(51, {
         author: "alex",
+        comments: { total: 3, threads: 3, resolved: 3 },
         reviewers: [{ login: "ci-bot", avatarUrl: null, bot: true, state: "approved" }],
       }),
     ]),
@@ -413,6 +415,11 @@ it("shows each stack as a row of PR boxes, the trunk PR on the left, by default"
   // A box shows its lines, its reviewers (a bot's avatar is square) and a GitHub link.
   const first = stack.querySelector("[title*=' · ']") as HTMLElement;
   expect(first.textContent).toContain("+12 −3");
+  // Comments: open review threads read as a step still to do.
+  expect(first.textContent).toContain("1 of 2 threads resolved · 5 comments");
+  expect(stack.textContent).toContain("3 comments, all resolved");
+  // Every PR in the row is yours, so no box says so.
+  expect(stack.textContent).not.toContain("Yours");
   const faces = [...first.querySelectorAll("[title*='approved'] > span")];
   expect(faces.map((f) => f.textContent)).toEqual(["m", "c"]);
   expect(faces.map((f) => f.hasAttribute("data-bot"))).toEqual([false, true]);

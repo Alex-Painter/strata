@@ -86,7 +86,7 @@ const PR_KIND: Record<PrKind, { label: string; color: string }> = {
 };
 
 /** The review as an icon; its label is the hover and what screen readers say. */
-type Review = { icon: IconName; label: string; color: string } | null;
+type Review = { icon: IconName; label: string; short: string; color: string } | null;
 
 /**
  * What the reviews say, for the box. An approval counts only from a person:
@@ -101,13 +101,23 @@ function reviewOf(pr: PathPr): Review {
     pr.latestReview === "changes-requested" ||
     pr.reviewers?.some((r) => r.state === "changes-requested")
   ) {
-    return { icon: "x", label: "Changes requested", color: "var(--del)" };
+    return {
+      icon: "x",
+      label: "Changes requested",
+      short: "Changes requested",
+      color: "var(--del)",
+    };
   }
   if (personApproved(pr)) {
-    return { icon: "check", label: "Approved by a person", color: "var(--add)" };
+    return { icon: "check", label: "Approved by a person", short: "Approved", color: "var(--add)" };
   }
   if (!pr.reviewers || pr.draft) return null;
-  return { icon: "person-wait", label: "Waits for a person's review", color: "var(--chg)" };
+  return {
+    icon: "person-wait",
+    label: "Waits for a person's review",
+    short: "Waits for a person's review",
+    color: "var(--chg)",
+  };
 }
 
 type Checks = { label: string; color: string } | null;
@@ -258,7 +268,7 @@ function Joint({ width = 14 }: { width?: number }) {
 /* ---------- Rows ---------- */
 
 /** Fixed width so the boxes line up in columns: the trunk PR of every stack in one column. */
-const LANE_BOX = 264;
+const LANE_BOX = 320;
 
 /**
  * A row for each stack: the title across the top, then its status and who
@@ -276,7 +286,7 @@ function LaneRow({ row }: { row: Row }) {
         <GitHubButton row={row} />
       </div>
       <div className="flex items-stretch gap-4">
-        <div className="flex w-48 shrink-0 flex-col justify-center gap-1 text-[12px] text-faint">
+        <div className="flex w-40 shrink-0 flex-col justify-center gap-1 text-[12px] text-faint">
           <StatusLabel row={row} className="font-medium" />
           <span className="truncate">
             <When row={row} />
@@ -308,19 +318,26 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
   const checks = checksOf(pr);
   const mine = isMine(row, pr);
   const done = pr.state !== "open";
+  // "Yours" only where it tells you something: in a stack with other authors.
+  const marked = mine && !done && (row.mineKind !== "yours" || authorsOf(row).length > 1);
+  const author = pr.author && !(row.mineKind === "yours" && mine) ? pr.author : null;
   return (
     <div
       title={boxTitle(row, pr)}
-      className={`flex flex-col justify-between gap-1 rounded-md border bg-raised py-1.5 pr-1 pl-2.5 text-[12px] ${
+      className={`flex flex-col gap-2.5 rounded-lg border bg-raised px-3.5 pt-3 pb-3 text-[12px] ${
         mine ? "border-accent-line" : "border-line"
       } ${pr.draft ? "border-dashed" : ""} ${done ? "opacity-60" : ""}`}
-      style={{ width: LANE_BOX, boxShadow: `inset 0 2px 0 ${kind.color}` }}
+      style={{ width: LANE_BOX, boxShadow: `inset 3px 0 0 ${kind.color}` }}
     >
-      <div className="flex items-center gap-1.5">
-        <span className="font-mono text-muted">
+      <div className="flex items-start gap-2">
+        <span className="pt-px font-mono text-muted">
           <PrLink repo={row.repo} number={pr.number} />
         </span>
-        <span className={`min-w-0 flex-1 truncate ${done ? "line-through" : ""}`}>
+        <span
+          className={`line-clamp-2 min-w-0 flex-1 font-medium text-[13px] leading-snug ${
+            done ? "line-through" : ""
+          }`}
+        >
           {pr.title ?? ""}
         </span>
         <a
@@ -329,44 +346,124 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
           rel="noreferrer"
           aria-label={`Open #${pr.number} on GitHub`}
           title={`Open #${pr.number} on GitHub`}
-          className="inline-flex size-5 shrink-0 items-center justify-center rounded text-faint hover:bg-active hover:text-text"
+          className="-mt-0.5 -mr-1.5 inline-flex size-5 shrink-0 items-center justify-center rounded text-faint hover:bg-active hover:text-text"
         >
           <Icon name="external" />
         </a>
       </div>
-      {/* One line that never runs past the box; the right-hand facts never shrink. */}
-      <div className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap pr-1.5 text-[11px] text-muted">
-        {review && (
-          <span
-            role="img"
-            aria-label={review.label}
-            title={review.label}
-            className="flex shrink-0 items-center"
-            style={{ color: review.color }}
+      {/* What stands before a merge: one line each for review, CI and comments. */}
+      <ul className="flex flex-col gap-1.5 text-muted empty:hidden">
+        {done ? (
+          <Check icon={<Dot color={kind.color} />}>{kind.label}</Check>
+        ) : review ? (
+          <Check
+            icon={
+              <span
+                role="img"
+                aria-label={review.label}
+                className="flex"
+                style={{ color: review.color }}
+              >
+                <Icon name={review.icon} />
+              </span>
+            }
           >
-            <Icon name={review.icon} />
-          </span>
-        )}
-        <Reviewers reviewers={pr.reviewers ?? []} />
+            <span className="truncate">{review.short}</span>
+            <Reviewers reviewers={pr.reviewers ?? []} />
+          </Check>
+        ) : pr.reviewers?.length ? (
+          <Check icon={null}>
+            <Reviewers reviewers={pr.reviewers} />
+          </Check>
+        ) : null}
         {checks && (
-          <span className="flex shrink-0 items-center gap-1" title={checks.label}>
-            <Dot color={checks.color} size={6} />
-            CI
+          <Check icon={<Dot color={checks.color} />}>
+            <span className="truncate">{checks.label}</span>
+          </Check>
+        )}
+        <Comments comments={pr.comments} />
+      </ul>
+      <div className="flex min-h-7 min-w-0 items-center gap-2 border-line border-t pt-2.5 text-muted">
+        <Size pr={pr} />
+        {author && <span className="min-w-0 truncate">{author}</span>}
+        <span className="flex-1" />
+        {marked && (
+          <span className="shrink-0 rounded bg-accent-soft px-1.5 py-0.5 font-medium text-[11px] text-accent">
+            {mineWords(row).long}
           </span>
         )}
-        <span className="flex-1" />
-        <span className="flex shrink-0 items-center gap-2">
-          <Size pr={pr} />
-          {mine && !done && <span className="font-medium text-accent">{mineWords(row).short}</span>}
-          {done && <span>{kind.label}</span>}
-        </span>
+        {row.merge?.plan.single === pr.number && <MergeOne merge={row.merge} pr={pr.number} />}
       </div>
-      {row.merge?.plan.single === pr.number && (
-        <div className="flex justify-end pr-1.5">
-          <MergeOne merge={row.merge} pr={pr.number} />
-        </div>
-      )}
     </div>
+  );
+}
+
+/** One line of the box's checklist: an icon in a fixed column, then the fact. */
+function Check({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <li className="flex min-h-[18px] min-w-0 items-center gap-2 whitespace-nowrap">
+      <span className="flex w-3.5 shrink-0 justify-center">{icon}</span>
+      {children}
+    </li>
+  );
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * Comments and review threads. Open threads read as a step still to do;
+ * nothing shows for a PR read before Strata counted comments.
+ */
+function Comments({ comments }: { comments: PathPr["comments"] }) {
+  if (!comments) return null;
+  const { total, threads, resolved } = comments;
+  const label = `${plural(total, "comment")}; ${resolved} of ${plural(threads, "review thread")} resolved`;
+  if (total === 0) {
+    return (
+      <Check icon={<Icon name="comment" />}>
+        <span className="text-faint">No comments yet</span>
+      </Check>
+    );
+  }
+  if (threads > 0 && resolved >= threads) {
+    return (
+      <Check
+        icon={
+          <span className="flex text-add">
+            <Icon name="check" />
+          </span>
+        }
+      >
+        <span className="truncate" title={label}>
+          {plural(total, "comment")}, all resolved
+        </span>
+      </Check>
+    );
+  }
+  if (threads > 0) {
+    return (
+      <Check
+        icon={
+          <span className="flex text-chg">
+            <Icon name="comment" />
+          </span>
+        }
+      >
+        <span className="truncate" title={label}>
+          <span className="text-text">
+            {resolved} of {plural(threads, "thread")} resolved
+          </span>{" "}
+          · {plural(total, "comment")}
+        </span>
+      </Check>
+    );
+  }
+  return (
+    <Check icon={<Icon name="comment" />}>
+      <span className="truncate" title={label}>
+        {plural(total, "comment")}
+      </span>
+    </Check>
   );
 }
 
