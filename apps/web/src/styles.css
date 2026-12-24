@@ -565,14 +565,57 @@ code,
     display: none;
     margin-left: -8px;
   }
-  .app[data-side="closed"] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .app[data-side="closed"] .side {
-    display: none;
-  }
-  .top .side-show {
-    margin-left: -8px;
+  /*
+   * Collapsed, the sidebar is a thin rail: the logo, the toggle, the page icons
+   * and the footer's buttons in one column. Labels stay for screen readers and
+   * show as tooltips. The repo list needs its names, so the rail leaves it out.
+   */
+  @media (min-width: 961px) {
+    .app[data-side="closed"] {
+      grid-template-columns: 32px minmax(0, 1fr);
+    }
+    .app[data-side="closed"] .side {
+      align-items: center;
+    }
+    .app[data-side="closed"] :is(.ws, .side-foot) {
+      flex-direction: column;
+      height: auto;
+      padding: 0;
+    }
+    .app[data-side="closed"] .ws {
+      gap: 2px;
+      margin-bottom: 8px;
+    }
+    .app[data-side="closed"] .ws a {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 36px;
+    }
+    .app[data-side="closed"] .side-foot {
+      gap: 2px;
+    }
+    .app[data-side="closed"] .side-foot img {
+      margin-bottom: 6px;
+    }
+    .app[data-side="closed"] .side .nrow {
+      flex: none;
+      justify-content: center;
+      width: 28px;
+      padding: 0;
+    }
+    .app[data-side="closed"] :is(.ws a .truncate, .side .nrow .nl, .side-foot .who) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .app[data-side="closed"] :is(.side .nrow .nm, .side .nrow .pid, .side .sec) {
+      display: none;
+    }
   }
   .bc {
     display: flex;
@@ -1780,11 +1823,7 @@ code,
       display: inline-grid;
     }
     /* In drawer mode the menu button opens and closes the sidebar. */
-    .app[data-side="closed"] .side {
-      display: flex;
-    }
-    .ws .side-hide,
-    .top .side-show {
+    .ws .side-hide {
       display: none;
     }
   }
