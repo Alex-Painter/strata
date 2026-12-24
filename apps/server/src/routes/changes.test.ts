@@ -290,7 +290,7 @@ describe("Changes", () => {
     });
     expect(statusCalls()).toBe(before + 1);
 
-    // Within 30 s the list does not ask again; the Change's own page asks once for itself.
+    // Within 15 s the list does not ask again; the Change's own page asks once for itself.
     await app.request("/api/changes");
     expect(statusCalls()).toBe(before + 1);
     // #3 is merged now, thus final; #2 is still open, thus read again.
@@ -301,6 +301,39 @@ describe("Changes", () => {
     ).json()) as ChangeDetail;
     expect(detail.change.prs.find((pr) => pr.number === 2)?.title).toBe("A new title");
     expect(statusCalls()).toBe(before + 2);
+  });
+
+  it("tells an open event stream when a Change's GitHub status changed", async () => {
+    const { app, runs, post } = setup();
+    const created = (await (
+      await post("/api/changes", { input: "acme/app#2" })
+    ).json()) as ChangeDetail;
+    await runs.idle();
+    const controller = new AbortController();
+    const res = await app.request("/api/events", { signal: controller.signal });
+    expect(res.headers.get("content-type")).toMatch(/text\/event-stream/);
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    const readUntil = async (needle: string) => {
+      while (!text.includes(needle)) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error(`The stream ended before ${needle}.`);
+        text += decoder.decode(value);
+      }
+    };
+    await readUntil("event: ready");
+
+    const pr3 = demo.github.prs.find((pr) => pr.number === 3);
+    if (!pr3) throw new Error("The demo repo has no #3.");
+    pr3.state = "MERGED";
+    await app.request("/api/changes");
+    await readUntil("event: changes");
+    await readUntil("\n\n");
+    const data = text.split("event: changes\ndata: ")[1]?.split("\n")[0] ?? "";
+    expect(JSON.parse(data)).toEqual({ type: "changes", ids: [created.change.id] });
+    controller.abort();
+    await reader.cancel().catch(() => {});
   });
 
   it("makes a separate Change for each path of a fork", async () => {

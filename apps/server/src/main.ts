@@ -10,6 +10,8 @@ import { claudeChoice } from "./claude-backend.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { openDatabase } from "./db/client.js";
 import { engineFactory } from "./engines.js";
+import { LiveHub, LiveWatcher } from "./live.js";
+import { PrStatusRefresher } from "./pr-status.js";
 import { ReviewQueue } from "./review-queue.js";
 import { RunQueue } from "./runs.js";
 
@@ -43,6 +45,14 @@ const engineFor = engineFactory(config, db, {}, claude);
 const runs = new RunQueue(db, engineFor);
 const reviews = new ReviewQueue(db, engineFor);
 const assigned = new AssignedSearch(db, engineFor, runs, config.assignedRepos);
+// Live updates: while a tab is open, its Changes' GitHub status is read again
+// every 20 s and the tab is told when something changed.
+const live = new LiveHub();
+const prStatus = new PrStatusRefresher(db, engineFor, {
+  onError: (error) => console.warn(`[strata] Reading PR status failed: ${error}`),
+  onChanged: (userId, ids) => live.emit(userId, { type: "changes", ids }),
+});
+new LiveWatcher(db, live, prStatus, assigned).start();
 const app = createApp({
   config,
   db,
@@ -52,6 +62,8 @@ const app = createApp({
   reviews,
   assigned,
   claude,
+  live,
+  prStatus,
 });
 if (config.assignedRepos.length > 0) {
   assigned.every(() => searchedUsers(db, Boolean(config.devBypass)), SEARCH_EVERY_MS);

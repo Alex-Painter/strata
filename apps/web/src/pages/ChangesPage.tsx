@@ -45,12 +45,14 @@ export function ChangesPage({ me }: { me: MeResponse }) {
     queryFn: api.assigned,
     // Quick while a search runs; otherwise often enough to see the server's own.
     refetchInterval: (query) => (query.state.data?.running ? 1000 : 30_000),
+    refetchOnWindowFocus: true,
   });
   const lastFinished = assigned.data?.lastFinishedAt ?? null;
   const changes = useQuery({
     queryKey: ["changes", lastFinished],
     queryFn: api.changes,
     refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   });
   const search = useMutation({
     mutationFn: api.searchAssigned,
@@ -102,6 +104,7 @@ export function YoursPage({ me }: { me: MeResponse }) {
     queryKey: ["changes"],
     queryFn: api.changes,
     refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   });
   const repos = assigned.data?.repos ?? [];
   const authored = useQueries({
@@ -110,6 +113,7 @@ export function YoursPage({ me }: { me: MeResponse }) {
       queryFn: () => api.authored(repo),
       // One GitHub search each time; GitHub limits searches to 30 a minute.
       refetchInterval: 60_000,
+      refetchOnWindowFocus: true,
     })),
   });
   // The same queries as each repo's Stacks page, so the list is read once.

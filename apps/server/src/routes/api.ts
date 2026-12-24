@@ -25,15 +25,44 @@ import {
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { streamSSE } from "hono/streaming";
 import { requireUser } from "../auth/routes.js";
+import { LiveHub } from "../live.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { changeRoutes } from "./changes.js";
 import { chatRoutes } from "./chat.js";
 import { usageRoutes } from "./usage.js";
 
-export function apiRoutes(deps: AppDeps) {
+/** A comment line this often keeps proxies from closing a quiet stream. */
+const PING_MS = 25_000;
+
+export function apiRoutes(given: AppDeps) {
+  const deps: AppDeps = { ...given, live: given.live ?? new LiveHub() };
+  const live = deps.live as LiveHub;
   const app = new Hono<AppEnv>();
   app.use("*", requireUser(deps));
+
+  // Live updates: an open tab listens here, and the server's watcher reads its
+  // Changes' GitHub status again while it does (live.ts).
+  app.get("/events", (c) => {
+    const userId = c.get("user").id;
+    return streamSSE(c, async (stream) => {
+      const closed = new Promise<void>((resolve) => stream.onAbort(resolve));
+      const unsubscribe = live.subscribe(userId, (event) => {
+        void stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
+      });
+      try {
+        await stream.writeSSE({ event: "ready", data: "{}" });
+        while (!stream.aborted) {
+          await Promise.race([stream.sleep(PING_MS), closed]);
+          if (stream.aborted) break;
+          await stream.write(": ping\n\n");
+        }
+      } finally {
+        unsubscribe();
+      }
+    });
+  });
 
   app.get("/me", (c) => {
     const user = c.get("user");

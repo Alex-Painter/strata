@@ -69,6 +69,7 @@ export function changeRoutes(deps: AppDeps) {
     deps.prStatus ??
     new PrStatusRefresher(db, deps.engineFor, {
       onError: (error) => console.warn(`[strata] Reading PR status failed: ${error}`),
+      onChanged: (userId, ids) => deps.live?.emit(userId, { type: "changes", ids }),
     });
   const app = new Hono<AppEnv>();
   const pending = (c: Context<AppEnv>, progress: string | null) =>

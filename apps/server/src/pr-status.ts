@@ -12,8 +12,11 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "./db/client.js";
 import { type ChangeRow, changes } from "./db/schema.js";
 
-/** The Changes list asks every 30 s; this keeps it to one GitHub request per repo per 30 s. */
-const MIN_INTERVAL_MS = 30_000;
+/**
+ * The Changes list asks every 30 s and an open tab's watcher every 20 s; this
+ * keeps them to one GitHub request per repo per 15 s.
+ */
+const MIN_INTERVAL_MS = 15_000;
 /** A page does not wait longer than this; a slower read finishes behind it. */
 const WAIT_MS = 3_000;
 
@@ -29,6 +32,8 @@ export class PrStatusRefresher {
       waitMs?: number;
       now?: () => number;
       onError?: (error: unknown) => void;
+      /** Called with the Changes whose saved status changed, for live updates. */
+      onChanged?: (userId: string, changeIds: string[]) => void;
     } = {},
   ) {}
 
@@ -84,6 +89,7 @@ export class PrStatusRefresher {
       .from(changes)
       .where(and(eq(changes.ownerId, userId), eq(changes.repo, repo)))
       .all();
+    const changedIds: string[] = [];
     for (const row of all) {
       const prs = prsOf(row);
       let changed = false;
@@ -113,8 +119,10 @@ export class PrStatusRefresher {
           .set({ pathPrs: JSON.stringify(next) })
           .where(eq(changes.id, row.id))
           .run();
+        changedIds.push(row.id);
       }
     }
+    if (changedIds.length > 0) this.options.onChanged?.(userId, changedIds);
   }
 }
 

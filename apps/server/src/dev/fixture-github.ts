@@ -24,6 +24,9 @@
  * Two requests act as #10's author, for a second review round: POST /push/10
  * puts a new commit on it (and on #11, rebased onto it), and POST /reply/10
  * with { to, body } answers a comment that Strata sent.
+ *
+ * POST /pr/<n> with { state?, isDraft?, reviewDecision? } changes a PR as if
+ * someone did it on GitHub, for live updates.
  */
 import { createServer } from "node:http";
 import { demoRepo, prNode, StackRepo } from "@strata/engine/testing";
@@ -471,6 +474,23 @@ const server = createServer(async (req, res) => {
     for await (const chunk of req) parts.push(chunk as Buffer);
     const { to, body } = JSON.parse(Buffer.concat(parts).toString("utf8"));
     demo.github.replies[10] = [...(demo.github.replies[10] ?? []), { to, by: "alex", body }];
+    res.writeHead(204).end();
+    return;
+  }
+  const change = req.method === "POST" ? /^\/pr\/(\d+)$/.exec(req.url ?? "") : null;
+  if (change) {
+    const parts: Buffer[] = [];
+    for await (const chunk of req) parts.push(chunk as Buffer);
+    const { state, isDraft, reviewDecision } = JSON.parse(Buffer.concat(parts).toString("utf8"));
+    const pr = demo.github.prs.find((node) => node.number === Number(change[1]));
+    if (!pr) {
+      res.writeHead(404).end();
+      return;
+    }
+    if (state !== undefined) pr.state = state;
+    if (isDraft !== undefined) pr.isDraft = isDraft;
+    if (reviewDecision !== undefined) pr.reviewDecision = reviewDecision;
+    pr.updatedAt = new Date().toISOString();
     res.writeHead(204).end();
     return;
   }

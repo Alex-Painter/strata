@@ -6,6 +6,7 @@ import type { ClaudeChoice } from "./claude-backend.js";
 import type { ServerConfig } from "./config.js";
 import type { Db } from "./db/client.js";
 import type { Jobs } from "./jobs.js";
+import type { LiveHub } from "./live.js";
 import type { PrStatusRefresher } from "./pr-status.js";
 import type { ReviewQueue } from "./review-queue.js";
 import type { RunQueue } from "./runs.js";
@@ -38,6 +39,8 @@ export interface AppDeps {
   jobs?: Jobs;
   /** The last stack list per repo; tests pass one with their own clock. */
   stackCache?: StackCache;
+  /** The open event streams, for live updates; tests without one get their own. */
+  live?: LiveHub;
   /** Reads the PRs' GitHub status again; tests pass one with their own clock. */
   prStatus?: PrStatusRefresher;
   /** The Claude backend chosen in Settings; tests without one get the config's. */

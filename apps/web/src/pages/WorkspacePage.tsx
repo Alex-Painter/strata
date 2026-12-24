@@ -51,6 +51,8 @@ function ServerWorkspace({ me }: { me: MeResponse }) {
       const status = query.state.data?.run?.status;
       return status === "queued" || status === "running" ? 1000 : false;
     },
+    // PR status comes from GitHub: coming back to the tab reads it again.
+    refetchOnWindowFocus: true,
   });
   const request = useLatestRequest();
   const pickPath = useMutation({

@@ -43,6 +43,7 @@ Keep implementation detail out. Name only user paths, stable handles, required s
 - [Stacks](./stacks.md) covers finding a stack from a PR or branch, a repo's stack list, the stack map, the PR pane, the path picker and the stack and Changes API.
 - [Assigned Changes](./assigned.md) covers the search for PRs assigned to you, the home page tables (status, In stack, GitHub links), the team toggle, Refresh, the Status marks for your reviews and the Settings page.
 - [Approvals](./approvals.md) covers Approve on a PR, on a PR row and Approve stack: the confirm step, the blocked states and the approvals API.
+- [Live updates](./live-updates.md) covers the event stream, the watcher that reads open PRs again while a tab is open, and refetch on focus.
 - [Merges](./merges.md) covers the Your PRs groups (Ready to merge, Open, Draft) and Merge on a PR and Merge stack.
 - [Review runs](./reviews.md) covers Run review, the findings on each PR and their ticks, later rounds, the review model in Settings and `strata review`.
 - [Chat](./chat.md) covers asking Claude about a Change in the chat panel at the right: highlights from a diff, threads, streamed answers, citations and the chat API.

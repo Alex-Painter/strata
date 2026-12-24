@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Route, Switch } from "wouter";
 import { api, HttpError } from "./lib/api";
+import { useLiveUpdates } from "./lib/live";
 import { readStaticReport } from "./lib/static-report";
 import { ChangesPage, YoursPage } from "./pages/ChangesPage";
 import { ReviewedPage } from "./pages/ReviewedPage";
@@ -20,6 +21,8 @@ export function App() {
 
 function ServerApp() {
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
+  // GitHub status changes reach every page without a reload.
+  useLiveUpdates(Boolean(me.data));
 
   if (me.isPending) return null;
   if (me.error instanceof HttpError && me.error.status === 401) return <SignInPage />;

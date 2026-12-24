@@ -109,6 +109,14 @@ const changes: Record<string, ChangeDetail> = { A: detail("A", 6), B: detail("B"
 let opened = false;
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  // The live-update stream has no server here.
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      addEventListener() {}
+      close() {}
+    },
+  );
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
