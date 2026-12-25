@@ -277,7 +277,7 @@ function Joint({ width = 14 }: { width?: number }) {
 /* ---------- Rows ---------- */
 
 /** Fixed width so the boxes line up in columns: the trunk PR of every stack in one column. */
-const LANE_BOX = 352;
+const LANE_BOX = 336;
 
 /**
  * A row for each stack: the title, its status and who across the top, then
@@ -302,7 +302,7 @@ function LaneRow({ row }: { row: Row }) {
       <div className="flex items-stretch">
         {boxesOf(row).map((pr, i) => (
           <div key={pr.number} className="flex items-stretch">
-            {i > 0 && <Joint width={20} />}
+            {i > 0 && <Joint width={18} />}
             <LaneBox row={row} pr={pr} />
           </div>
         ))}
@@ -332,7 +332,7 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
   return (
     <div
       title={boxTitle(row, pr)}
-      className={`flex flex-col gap-3 rounded-lg border bg-raised px-4 pt-3.5 pb-3.5 text-[13px] ${
+      className={`flex flex-col gap-[11px] rounded-lg border bg-raised px-[15px] pt-[13px] pb-[13px] text-[12.5px] ${
         mine ? "border-accent-line" : "border-line"
       } ${pr.draft ? "border-dashed" : ""} ${done ? "opacity-60" : ""}`}
       style={{
@@ -345,7 +345,7 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
           <PrLink repo={row.repo} number={pr.number} />
         </span>
         <span
-          className={`line-clamp-2 min-w-0 flex-1 font-medium text-[14px] leading-snug ${
+          className={`line-clamp-2 min-w-0 flex-1 font-medium text-[13.5px] leading-snug ${
             done ? "line-through" : ""
           }`}
         >
@@ -363,7 +363,7 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
         </a>
       </div>
       {/* What stands before a merge: one line each for review, CI and comments. */}
-      <ul className="flex flex-col gap-2 text-muted empty:hidden">
+      <ul className="flex flex-col gap-[7px] text-muted empty:hidden">
         {done ? (
           <Check icon={<Dot color={kind.color} />}>{kind.label}</Check>
         ) : stage ? (
@@ -423,12 +423,12 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
         ))}
         <Comments comments={pr.comments} />
       </ul>
-      <div className="flex min-h-8 min-w-0 items-center gap-2.5 border-line border-t pt-3 text-muted">
+      <div className="flex min-h-[30px] min-w-0 items-center gap-2.5 border-line border-t pt-[11px] text-muted">
         <Size pr={pr} />
         {author && <span className="min-w-0 truncate">{author}</span>}
         <span className="flex-1" />
         {marked && (
-          <span className="shrink-0 rounded bg-accent-soft px-2 py-0.5 font-medium text-[12px] text-accent">
+          <span className="shrink-0 rounded bg-accent-soft px-1.5 py-0.5 font-medium text-[11.5px] text-accent">
             {mineWords(row).long}
           </span>
         )}
@@ -444,7 +444,7 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
 /** One line of the box's checklist: an icon in a fixed column, then the fact. */
 function Check({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
-    <li className="flex min-h-5 min-w-0 items-center gap-2.5 whitespace-nowrap">
+    <li className="flex min-h-[19px] min-w-0 items-center gap-2.5 whitespace-nowrap">
       <span className="flex w-4 shrink-0 justify-center">{icon}</span>
       {children}
     </li>
@@ -563,7 +563,7 @@ function Reviewers({ reviewers, max = 3 }: { reviewers: PrReviewer[]; max?: numb
         <span
           key={r.login}
           data-bot={r.bot || undefined}
-          className={`relative inline-flex size-5 shrink-0 items-center justify-center overflow-hidden font-medium text-[10px] text-muted uppercase ${
+          className={`relative inline-flex size-[19px] shrink-0 items-center justify-center overflow-hidden font-medium text-[10px] text-muted uppercase ${
             r.bot ? "rounded-[3px]" : "rounded-full"
           }`}
           style={{
@@ -619,7 +619,7 @@ export function MergeButton({
   return (
     <button
       type="button"
-      className={`btn sm merge ${armed ? "armed" : ""} ${small ? "h-7 px-2.5 text-[13px]" : ""}`}
+      className={`btn sm merge ${armed ? "armed" : ""} ${small ? "h-[26px] px-2 text-[12.5px]" : ""}`}
       title={armed ? "Press again to merge. This cannot be undone." : title}
       aria-busy={sending || undefined}
       disabled={disabled || sending}
@@ -659,7 +659,7 @@ function ReRequest({ merge, pr, logins }: { merge: RowMerge; pr: number; logins:
   return (
     <button
       type="button"
-      className="btn sm h-7 shrink-0 px-2.5 text-[13px]"
+      className="btn sm h-[26px] shrink-0 px-2 text-[12.5px]"
       title={`Ask ${logins.join(", ")} to review #${pr} again. GitHub notifies them.`}
       disabled={merge.reRequesting !== null}
       aria-busy={sending || undefined}
