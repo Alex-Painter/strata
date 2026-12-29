@@ -23,6 +23,7 @@ const change = (id: string, fields: Partial<ChangeSummary>): ChangeSummary => ({
   rootPr: Number(id),
   tipPr: Number(id),
   prs: [],
+  review: null,
   createdAt: "2026-10-01T00:00:00Z",
   updatedAt: "2026-10-01T00:00:00Z",
   ...fields,
@@ -183,6 +184,10 @@ beforeEach(() => {
             { number: 51, ok: false, error: "GitHub did not merge #51. Base branch was modified." },
           ],
         });
+      }
+      if (init?.method === "POST" && url.endsWith("/review-runs")) {
+        posts.push(url);
+        return Response.json({ latest: null, run: null }, { status: 202 });
       }
       if (init?.method === "POST") {
         posts.push(url);
@@ -450,6 +455,71 @@ it("shows each stack as a row of PR boxes, the trunk PR on the left, by default"
   expect(container.querySelector("tbody tr")).not.toBeNull();
   expect(localStorage.getItem("strata-layout-yours")).toBe('"table"');
   act(() => root.unmount());
+});
+
+it("shows Strata's review of each PR in its box, and starts one from the row", async () => {
+  localStorage.clear();
+  const open = (number: number, headOid: string) => ({
+    number,
+    title: `PR ${number}`,
+    author: "sam",
+    createdAt: seenAt,
+    state: "open" as const,
+    draft: false,
+    review: null,
+    checks: null,
+    headOid,
+  });
+  const reviewed = change("70", {
+    origin: "assigned",
+    waiting: true,
+    rootPr: 70,
+    tipPr: 72,
+    prs: [open(70, "a70"), open(71, "b71"), open(72, "c72")],
+    yours: [{ number: 72, reasons: [{ kind: "assignee" }], active: true, seenAt }],
+    review: {
+      run: null,
+      round: {
+        number: 1,
+        at: seenAt,
+        prs: [
+          { pr: 70, head: "a70", skipped: null, open: 0, fixNow: 0, ticked: 0, posted: 0 },
+          { pr: 71, head: "a71", skipped: null, open: 2, fixNow: 1, ticked: 1, posted: 0 },
+          { pr: 72, head: "c72", skipped: null, open: 3, fixNow: 1, ticked: 1, posted: 0 },
+        ],
+      },
+    },
+  });
+  list.push(reviewed);
+  try {
+    const { container, root } = await show("review");
+    const row = [...container.querySelectorAll("article")].find((a) =>
+      a.textContent?.includes("Change 70"),
+    ) as HTMLElement;
+    const boxes = [...row.querySelectorAll("[title*=' · ']")] as HTMLElement[];
+    expect(boxes.map((b) => b.querySelector("li[title^='Strata review']")?.textContent)).toEqual([
+      "No findings",
+      // #71 has new commits since the review read it.
+      "New commits since the review",
+      "3 findings, 1 fix now",
+    ]);
+    // A Change that Strata has not reviewed says so in each open PR's box.
+    const plain = [...container.querySelectorAll("article")].find((a) =>
+      a.textContent?.includes("Change 3"),
+    ) as HTMLElement;
+    expect(plain.textContent).toContain("No Strata review yet");
+    expect(plain.textContent).toContain("Run review");
+    // One press starts a review of the new commits, without opening the Change.
+    const button = [...row.querySelectorAll("button")].find(
+      (b) => b.textContent === "Review new commits",
+    ) as HTMLButtonElement;
+    await act(async () => button.click());
+    await flush();
+    expect(posts).toContain("/api/changes/70/review-runs");
+    act(() => root.unmount());
+  } finally {
+    list.pop();
+  }
 });
 
 it("filters every list by PR number or by text", async () => {

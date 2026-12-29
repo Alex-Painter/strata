@@ -14,6 +14,7 @@ import {
   type ReviewFinding,
   type ReviewRound,
   type ReviewRunsResponse,
+  type ReviewSummary,
   type SkippedPr,
   startsTicked,
 } from "@strata/core/model";
@@ -53,26 +54,60 @@ export class ReviewQueue {
       .run();
   }
 
-  /** Starts a review of the report. Does nothing while one of this Change is going. */
-  start(change: ChangeRow, report: ChangeReport, skip: SkippedPr[]): void {
-    if (newestRound(this.db, change.id)?.status === "running") return;
+  /** True while a review of this Change runs, or waits for its analysis. */
+  running(changeId: string): boolean {
+    return newestRound(this.db, changeId)?.status === "running";
+  }
+
+  /**
+   * Shows a review as running before it can start, such as while Strata
+   * reads new commits first. `start` with the id it returns takes it over,
+   * and `fail` ends it.
+   */
+  hold(change: ChangeRow, progress: string): string {
     // A failed run said why until now; only finished rounds count.
     this.db
       .delete(reviewRounds)
       .where(and(eq(reviewRounds.changeId, change.id), eq(reviewRounds.status, "failed")))
       .run();
     const id = newId("rvw");
-    const number = (latestRound(this.db, change.id)?.number ?? 0) + 1;
     this.db
       .insert(reviewRounds)
       .values({
         id,
         changeId: change.id,
-        number,
+        number: (latestRound(this.db, change.id)?.number ?? 0) + 1,
         status: "running",
-        skipped: JSON.stringify(skip),
+        progress,
+        skipped: "[]",
         createdAt: this.now(),
       })
+      .run();
+    return id;
+  }
+
+  /** Ends a held review that could not start, with the reason. */
+  fail(id: string, error: string): void {
+    this.db
+      .update(reviewRounds)
+      .set({ status: "failed", progress: null, error, finishedAt: this.now() })
+      .where(eq(reviewRounds.id, id))
+      .run();
+  }
+
+  /**
+   * Starts a review of the report. Does nothing while one of this Change is
+   * going, unless `held` names that one.
+   */
+  start(change: ChangeRow, report: ChangeReport, skip: SkippedPr[], held?: string): void {
+    const newest = newestRound(this.db, change.id);
+    if (newest?.status === "running" && newest.id !== held) return;
+    const id = held ?? this.hold(change, "Starting the review");
+    const number = newestRound(this.db, change.id)?.number ?? 1;
+    this.db
+      .update(reviewRounds)
+      .set({ progress: null, skipped: JSON.stringify(skip) })
+      .where(eq(reviewRounds.id, id))
       .run();
     this.chain = this.chain.then(() => this.execute(id, number, change, report, skip));
   }
@@ -281,6 +316,55 @@ export function reviewRuns(db: Db, changeId: string): ReviewRunsResponse {
       newest && newest.status !== "done"
         ? { status: newest.status, progress: newest.progress, error: newest.error }
         : null,
+  };
+}
+
+/**
+ * The Change's review for the lists: the run going now, and for each PR of
+ * the last round the head it read and how many findings are open. Reads only
+ * Strata's own tables; null before the first review.
+ */
+export function reviewSummary(db: Db, changeId: string): ReviewSummary | null {
+  const newest = newestRound(db, changeId);
+  if (!newest) return null;
+  const latest = newest.status === "done" ? newest : latestRound(db, changeId);
+  const run =
+    newest.status !== "done"
+      ? { status: newest.status, progress: newest.progress, error: newest.error }
+      : null;
+  if (!latest) return { run, round: null };
+  const heads = JSON.parse(latest.heads) as Record<string, string>;
+  const skipped = JSON.parse(latest.skipped) as SkippedPr[];
+  const comments = commentsByFinding(db, latest);
+  const findings = findingRows(db, latest.id);
+  const numbers = [
+    ...new Set([
+      ...Object.keys(heads).map(Number),
+      ...skipped.map((s) => s.pr),
+      ...findings.map((f) => f.pr),
+    ]),
+  ].sort((a, b) => a - b);
+  return {
+    run,
+    round: {
+      number: latest.number,
+      at: (latest.checkedAt ?? latest.finishedAt ?? latest.createdAt).toISOString(),
+      prs: numbers.map((pr) => {
+        const mine = findings.filter((f) => f.pr === pr);
+        const open = mine.filter(isLive);
+        const states = mine.map((f) => comments.get(f.id)?.state);
+        return {
+          pr,
+          head: heads[pr] ?? null,
+          skipped: skipped.find((s) => s.pr === pr)?.reason ?? null,
+          open: open.length,
+          // A product finding is the reviewer's call, whatever its verdict, as on the Change page.
+          fixNow: open.filter((f) => f.verdict === "fix-now" && f.nature === "technical").length,
+          ticked: states.filter((s) => s === "pending").length,
+          posted: states.filter((s) => s === "posted").length,
+        };
+      }),
+    },
   };
 }
 

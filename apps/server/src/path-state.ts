@@ -48,6 +48,15 @@ export async function readPath(
   const user = c.get("user");
   const row = ownedChange(deps.db, c);
   if (!row) return { error: "Not found.", status: 404 };
+  return readPathOf(deps, row, user.login);
+}
+
+/** As `readPath`, for a Change already read and its owner's login. */
+export async function readPathOf(
+  deps: AppDeps,
+  row: ChangeRow,
+  login: string,
+): Promise<PathState | { error: string; status: 404 | 409 }> {
   const report = latestReport(deps.db, row.id);
   const stack = report?.stack;
   if (!report || !stack) {
@@ -57,11 +66,11 @@ export async function readPath(
     };
   }
   const heads = new Map(stack.nodes.map((node) => [node.pr.number, node.pr.headOid]));
-  const engine = deps.engineFor(user.id);
+  const engine = deps.engineFor(row.ownerId);
   const reads = await Promise.all(
     stack.selectedPath.map((number) => engine.readPr(row.repo, number)),
   );
-  const viewer = reads[0]?.viewer ?? user.login;
+  const viewer = reads[0]?.viewer ?? login;
   return {
     row,
     repo: row.repo,

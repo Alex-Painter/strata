@@ -118,6 +118,86 @@ export interface ReviewRunsResponse {
   run: { status: "running" | "failed"; progress: string | null; error: string | null } | null;
 }
 
+/** One PR in a Change's last review, for the lists. */
+export interface PrReviewSummary {
+  pr: number;
+  /** The head the review read; null when the review left it out or did not have it. */
+  head: string | null;
+  /** Why the review left it out, such as "You approved it." */
+  skipped: string | null;
+  /** Findings still open: not fixed and not answered. */
+  open: number;
+  /** Of those, the technical ones that say Fix now; a product finding is the reviewer's call. */
+  fixNow: number;
+  /** Comments ticked and waiting to go out with your review. */
+  ticked: number;
+  /** Comments already on GitHub. */
+  posted: number;
+}
+
+/** Where a Change's review stands, for the lists, read from Strata's own data alone. */
+export interface ReviewSummary {
+  /** The run going now, or the last one when it failed. */
+  run: ReviewRunsResponse["run"];
+  /** The last review that finished; null before the first. */
+  round: { number: number; at: string; prs: PrReviewSummary[] } | null;
+}
+
+const NOT_REVIEWED = "No Strata review yet";
+
+export type PrReviewStateKind =
+  | "none"
+  | "running"
+  | "skipped"
+  | "moved"
+  | "clean"
+  | "findings"
+  | "fix-now";
+
+/**
+ * One PR's review, as a box in the lists shows it. `head` is the PR's head as
+ * GitHub shows it now; when it is not the one reviewed, the review is out of date.
+ */
+export function prReviewState(
+  review: ReviewSummary | null,
+  pr: number,
+  head: string | undefined,
+): { kind: PrReviewStateKind; label: string; detail: string } {
+  if (review?.run?.status === "running") {
+    const step = review.run.progress ?? "Starting the review";
+    return { kind: "running", label: "Reviewing", detail: step };
+  }
+  const round = review?.round;
+  const seen = round?.prs.find((p) => p.pr === pr);
+  if (!round || !seen) {
+    return { kind: "none", label: NOT_REVIEWED, detail: "Strata has not reviewed this PR." };
+  }
+  if (seen.skipped) {
+    return { kind: "skipped", label: "Left out of the review", detail: seen.skipped };
+  }
+  if (!seen.head) {
+    return { kind: "none", label: NOT_REVIEWED, detail: "Strata has not reviewed this PR." };
+  }
+  if (head && head !== seen.head) {
+    return {
+      kind: "moved",
+      label: "New commits since the review",
+      detail: `Strata reviewed ${seen.head.slice(0, 7)}; the PR is now at ${head.slice(0, 7)}.`,
+    };
+  }
+  const extras = [
+    seen.ticked > 0 ? `${seen.ticked} ticked` : null,
+    seen.posted > 0 ? `${seen.posted} on GitHub` : null,
+  ].filter(Boolean);
+  const detail = [`Round ${round.number}`, ...extras].join(", ");
+  if (seen.open === 0) return { kind: "clean", label: "No findings", detail };
+  const count = `${seen.open} finding${seen.open === 1 ? "" : "s"}`;
+  if (seen.fixNow > 0) {
+    return { kind: "fix-now", label: `${count}, ${seen.fixNow} fix now`, detail };
+  }
+  return { kind: "findings", label: count, detail };
+}
+
 export interface TickFindingRequest {
   ticked: boolean;
 }

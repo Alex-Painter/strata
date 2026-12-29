@@ -8,6 +8,7 @@ import { ago } from "../lib/format";
 import { prUrl } from "../lib/github";
 import type { ReviewStatusKind } from "../lib/status";
 import { PrLink, type Row, type RowMerge, TONE } from "./ChangesPage";
+import { PrReviewLine, ReviewButton, reviewError, useStartReview } from "./RowReview";
 
 /**
  * The list pages as stack rows: one row for each stack (a lone PR is a stack
@@ -285,6 +286,8 @@ const LANE_BOX = 336;
  * line up down the page.
  */
 function LaneRow({ row }: { row: Row }) {
+  const start = useStartReview(row.review?.changeId);
+  const error = row.review ? reviewError(row.review, start) : null;
   return (
     <RowShell row={row} className="flex min-w-max flex-col gap-3 px-4 pt-3.5 pb-4 hover:bg-hover">
       <div className="flex min-w-0 items-center gap-3">
@@ -296,6 +299,7 @@ function LaneRow({ row }: { row: Row }) {
           {authorsOf(row).length > 0 && <span> · {authorsOf(row).join(", ")}</span>}
         </span>
         <span className="flex-1" />
+        {row.review && <ReviewButton review={row.review} prs={boxesOf(row)} start={start} />}
         {row.merge && <MergeStack merge={row.merge} />}
         <GitHubButton row={row} />
       </div>
@@ -310,6 +314,11 @@ function LaneRow({ row }: { row: Row }) {
       {row.merge?.error && (
         <p role="alert" className="text-[13px] text-del">
           {row.merge.error}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-[13px] text-del">
+          {error}
         </p>
       )}
     </RowShell>
@@ -422,6 +431,7 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
           </Check>
         ))}
         <Comments comments={pr.comments} />
+        {row.review && <PrReviewLine review={row.review} pr={pr} />}
       </ul>
       <div className="flex min-h-[30px] min-w-0 items-center gap-2.5 border-line border-t pt-[11px] text-muted">
         <Size pr={pr} />

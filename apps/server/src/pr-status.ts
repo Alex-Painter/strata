@@ -104,6 +104,7 @@ export class PrStatusRefresher {
           merged.latestReview === pr.latestReview &&
           merged.checks === pr.checks &&
           merged.title === pr.title &&
+          merged.headOid === pr.headOid &&
           merged.additions === pr.additions &&
           merged.deletions === pr.deletions &&
           JSON.stringify(merged.reviewers) === JSON.stringify(pr.reviewers) &&

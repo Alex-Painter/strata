@@ -38,11 +38,13 @@ export type PrStatus = Pick<
   | "deletions"
   | "reviewers"
   | "comments"
+  | "headOid"
 >;
 
 export interface StatusNode {
   number: number;
   title: string;
+  headRefOid?: string;
   state: "OPEN" | "MERGED" | "CLOSED";
   isDraft: boolean;
   reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
@@ -67,7 +69,7 @@ export function prStatusQuery(count: number): string {
     { length: count },
     (_, i) => `
     p${i}: pullRequest(number: $n${i}) {
-      number title state isDraft reviewDecision ${LATEST_REVIEWS}
+      number title headRefOid state isDraft reviewDecision ${LATEST_REVIEWS}
       ${PR_DETAIL_FIELDS}
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     }`,
@@ -108,6 +110,7 @@ function toStatus(node: StatusNode): PrStatus {
   return {
     number: node.number,
     title: node.title,
+    ...(node.headRefOid ? { headOid: node.headRefOid } : {}),
     state: STATES[node.state],
     draft: node.isDraft,
     review: node.reviewDecision ? REVIEWS[node.reviewDecision] : null,

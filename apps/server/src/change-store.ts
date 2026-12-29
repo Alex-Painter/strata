@@ -16,6 +16,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { newId } from "./auth/crypto.js";
 import type { Db } from "./db/client.js";
 import { assignments, type ChangeRow, changes, reports } from "./db/schema.js";
+import { reviewSummary } from "./review-queue.js";
 import { latestRun, type RunQueue } from "./runs.js";
 
 /** The PRs a resolved Change covers, bottom first. */
@@ -41,10 +42,11 @@ export function pathPrsOf(stack: Stack | null | undefined): string | null {
     const { number, author, createdAt, state, draft, review, checks } = pr;
     const { title, url, baseRef, headRef } = pr;
     const latestReview = pr.latestReview ?? null;
-    const { additions, deletions, reviewers, comments } = pr;
+    const { additions, deletions, reviewers, comments, headOid } = pr;
     return [
       {
         number,
+        headOid,
         author,
         createdAt,
         state,
@@ -195,6 +197,7 @@ export function summarize(db: Db, row: ChangeRow): ChangeSummary {
     rootPr: row.rootPr,
     tipPr: row.tipPr,
     prs,
+    review: reviewSummary(db, row.id),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

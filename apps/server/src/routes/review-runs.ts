@@ -4,10 +4,12 @@
  * approvals.ts sends it to GitHub when the reviewer presses a review button.
  *
  * GET   /changes/:id/review-runs  the last round with its findings, and the run going now
- * POST  /changes/:id/review-runs  starts a review of the latest report; asks Claude
+ * POST  /changes/:id/review-runs  starts a review of the latest report; asks Claude.
+ *                                 With new commits, reads them first (no summaries), then reviews.
  * PATCH /findings/:id             { ticked }
  */
 import {
+  type ChangeReport,
   commentBody,
   type ReviewFinding,
   type ReviewRunsResponse,
@@ -17,9 +19,10 @@ import {
 import { loadRepoSettings } from "@strata/engine";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
-import { changes, prComments, reviewFindings, reviewRounds } from "../db/schema.js";
-import { latestReport, ownedChange, readPath } from "../path-state.js";
+import { type ChangeRow, changes, prComments, reviewFindings, reviewRounds } from "../db/schema.js";
+import { latestReport, ownedChange, readPathOf } from "../path-state.js";
 import { commentFrom, findingOf, latestRound, ReviewQueue, reviewRuns } from "../review-queue.js";
+import { latestRun } from "../runs.js";
 import type { AppDeps, AppEnv } from "../types.js";
 
 export function reviewRunRoutes(deps: AppDeps) {
@@ -48,28 +51,73 @@ export function reviewRunRoutes(deps: AppDeps) {
         403,
       );
     }
-    const found = await readPath(deps, c);
-    if ("error" in found) return c.json({ error: found.error }, found.status);
+    if (reviews.running(change.id)) {
+      return c.json<ReviewRunsResponse>(reviewRuns(db, change.id), 202);
+    }
+    const login = c.get("user").login;
+    const ready = await prepare(change, login);
+    if ("report" in ready) {
+      reviews.start(change, ready.report, ready.skip);
+      return c.json<ReviewRunsResponse>(reviewRuns(db, change.id), 202);
+    }
+    if (!ready.moved) return c.json({ error: ready.error }, ready.status);
+    // New commits: read them first, without summaries, then review. The
+    // review shows as running from now, so the lists can follow it.
+    const held = reviews.hold(change, "Reading the new commits");
+    const busy = latestRun(db, change.id)?.status;
+    if (busy !== "queued" && busy !== "running") {
+      deps.runs.enqueue(change, { deferSummaries: true });
+    }
+    void deps.runs
+      .idle()
+      .then(async () => {
+        const again = await prepare(change, login);
+        if ("report" in again) reviews.start(change, again.report, again.skip, held);
+        else reviews.fail(held, again.error);
+      })
+      .catch((error: unknown) =>
+        reviews.fail(held, error instanceof Error ? error.message : String(error)),
+      );
+    return c.json<ReviewRunsResponse>(reviewRuns(db, change.id), 202);
+  });
+
+  /**
+   * What a review of the Change would read: its latest report, and the PRs
+   * it leaves out. `moved` when a PR has commits that the report lacks.
+   */
+  async function prepare(
+    change: ChangeRow,
+    login: string,
+  ): Promise<
+    | { report: ChangeReport; skip: SkippedPr[] }
+    | { error: string; status: 404 | 409; moved: boolean }
+  > {
+    const found = await readPathOf(deps, change, login);
+    if ("error" in found) return { ...found, moved: false };
     const { prs } = found.approvals;
     const skip: SkippedPr[] = found.reads.flatMap(({ pr }) => {
       const reason = reviewSkip(pr);
       return reason ? [{ pr: pr.number, reason }] : [];
     });
     if (skip.length === prs.length) {
-      return c.json({ error: "Every PR on this path is approved by you or closed." }, 409);
+      return {
+        error: "Every PR on this path is approved by you or closed.",
+        status: 409,
+        moved: false,
+      };
     }
     const left = prs.filter((pr) => !skip.some((s) => s.pr === pr.number));
     const moved = left.filter((pr) => pr.state.kind === "head-moved");
     if (moved.length > 0) {
       const list = moved.map((pr) => `#${pr.number}`).join(", ");
-      return c.json(
-        { error: `${list} has new commits. Run Strata again before you review them.` },
-        409,
-      );
+      return {
+        error: `${list} has new commits that Strata could not read. Try again.`,
+        status: 409,
+        moved: true,
+      };
     }
-    reviews.start(change, found.report, skip);
-    return c.json<ReviewRunsResponse>(reviewRuns(db, change.id), 202);
-  });
+    return { report: found.report, skip };
+  }
 
   app.patch("/findings/:id", async (c) => {
     const body = (await c.req.json().catch(() => null)) as { ticked?: unknown } | null;

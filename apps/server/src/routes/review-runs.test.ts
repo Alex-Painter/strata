@@ -7,6 +7,7 @@ import {
   anchorFinding,
   type ChangeDetail,
   type ChangeReport,
+  type ChangeSummary,
   placeFinding,
   type ReviewComment,
   type ReviewFinding,
@@ -218,6 +219,36 @@ async function pushTo(pr: 2 | 3, branch: string) {
 }
 
 describe("review runs", () => {
+  it("lists each PR's review on the Changes list, and the run going now", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { change, start, send, reviews } = await setup(async (request) => {
+      await held;
+      return firstRound(request);
+    });
+    const list = async () => {
+      const all = (await (await send("GET", "/api/changes")).json()) as ChangeSummary[];
+      return all.find((c) => c.id === change.id);
+    };
+    expect((await list())?.review).toBeNull();
+    expect((await start()).status).toBe(202);
+    expect((await list())?.review).toMatchObject({ run: { status: "running" }, round: null });
+    release();
+    await reviews.idle();
+    const listed = await list();
+    expect(listed?.review?.run).toBeNull();
+    expect(listed?.review?.round?.number).toBe(1);
+    expect(listed?.review?.round?.prs).toEqual([
+      { pr: 1, head: null, skipped: "It is merged.", open: 0, fixNow: 0, ticked: 0, posted: 0 },
+      { pr: 2, head: demo.heads[2], skipped: null, open: 1, fixNow: 1, ticked: 1, posted: 0 },
+      { pr: 3, head: demo.heads[3], skipped: null, open: 3, fixNow: 1, ticked: 1, posted: 0 },
+    ]);
+    // The list also keeps each PR's head, to tell when a review is out of date.
+    expect(listed?.prs.find((pr) => pr.number === 3)?.headOid).toBe(demo.heads[3]);
+  });
+
   it("saves a round, and ticks only the technical Fix now findings", async () => {
     const { run, comments, asked } = await setup(firstRound);
     const { latest, run: going } = await run();
@@ -312,7 +343,7 @@ describe("review runs", () => {
 
   it("starts a later round from the last one, and moves the comments with it", async () => {
     let round = 0;
-    const { run, comments, asked, analyse, start, send } = await setup((request) => {
+    const { run, comments, asked, start, send, state } = await setup((request) => {
       round += 1;
       if (round === 1) return firstRound(request);
       return outcome(
@@ -326,12 +357,21 @@ describe("review runs", () => {
     });
     const first = (await run()).latest;
     await pushTo(3, "b3");
-    // Strata reviews only what the page shows.
+    // One press reads the new commits first, then reviews them.
     const early = await start();
-    expect(early.status).toBe(409);
-    expect(((await early.json()) as { error: string }).error).toContain("Run Strata again");
-    await analyse();
-    const { latest } = await run();
+    expect(early.status).toBe(202);
+    expect(((await early.json()) as ReviewRunsResponse).run).toEqual({
+      status: "running",
+      progress: "Reading the new commits",
+      error: null,
+    });
+    let after = await state();
+    for (let i = 0; i < 200 && after.run; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      after = await state();
+    }
+    expect(after.run).toBeNull();
+    const { latest } = after;
     expect(asked[1]?.previous).toMatchObject({
       heads: first?.heads,
       seen: { hunks: ["hunk_1"] },

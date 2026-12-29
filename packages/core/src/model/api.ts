@@ -6,6 +6,7 @@ import type { AssignedReason } from "./assigned.js";
 import type { Evidence } from "./change.js";
 import type { ContextKind, ContextSource } from "./context.js";
 import type { ChangeReport } from "./report.js";
+import type { ReviewSummary } from "./review-run.js";
 import type { LinkState, PrState, StackIssue, StackPr } from "./stack.js";
 
 export interface MeResponse {
@@ -72,7 +73,10 @@ export type PathPr = Pick<
   Partial<
     Pick<StackPrSummary, "latestReview" | "additions" | "deletions" | "reviewers" | "comments">
   > &
-  Partial<Pick<StackPrSummary, "title" | "url" | "baseRef" | "headRef">>;
+  Partial<Pick<StackPrSummary, "title" | "url" | "baseRef" | "headRef">> & {
+    /** The PR's head commit, as GitHub last showed it; missing on Changes read before Strata kept it. */
+    headOid?: string;
+  };
 
 export interface StackSummary {
   id: string;
@@ -158,6 +162,8 @@ export interface ChangeSummary {
    * path. Empty for a Change that Strata has not read since it kept them.
    */
   prs: PathPr[];
+  /** Its review runs, for the lists; null before the first review. */
+  review: ReviewSummary | null;
   createdAt: string;
   updatedAt: string;
 }

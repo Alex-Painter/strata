@@ -31,6 +31,7 @@ import { matchesSearch } from "../lib/search";
 import { type ReviewStatus, type ReviewStatusKind, reviewStatus } from "../lib/status";
 import { useStored } from "../lib/stored";
 import { ChangeGrid, type HomeLayout, isLayout, LayoutSwitch, TableMerge } from "./ChangeGrid";
+import { type RowReview, TableReview } from "./RowReview";
 
 /**
  * The home page: what asks for your review. Changes that wait on you (from
@@ -54,7 +55,7 @@ export function ChangesPage({ me }: { me: MeResponse }) {
   const changes = useQuery({
     queryKey: ["changes", lastFinished],
     queryFn: api.changes,
-    refetchInterval: 30_000,
+    refetchInterval: pollChanges,
     refetchOnWindowFocus: true,
   });
   const search = useMutation({
@@ -106,7 +107,7 @@ export function YoursPage({ me }: { me: MeResponse }) {
   const changes = useQuery({
     queryKey: ["changes"],
     queryFn: api.changes,
-    refetchInterval: 30_000,
+    refetchInterval: pollChanges,
     refetchOnWindowFocus: true,
   });
   const repos = assigned.data?.repos ?? [];
@@ -166,6 +167,11 @@ export function YoursPage({ me }: { me: MeResponse }) {
       </main>
     </AppShell>
   );
+}
+
+/** Every 30 s, and every 2 s while a review runs, to follow it. */
+function pollChanges(query: { state: { data?: ChangeSummary[] } }): number {
+  return query.state.data?.some((c) => c.review?.run?.status === "running") ? 2000 : 30_000;
 }
 
 /** The page's layout, rows or the table, remembered for each page. */
@@ -715,6 +721,11 @@ function changeRow(change: ChangeSummary): Row {
     }),
     strata: change.status ? STATUS[change.status] : null,
     requested: requestedOf(change),
+    review: {
+      changeId: change.id,
+      summary: change.review ?? null,
+      analysing: change.status === "queued" || change.status === "running",
+    },
   };
 }
 
@@ -773,6 +784,8 @@ export interface Row {
   requested?: { at: string; detail: string } | null;
   /** On Your PRs: which group the row is in, and the Merge action. */
   merge?: RowMerge;
+  /** For a row that is a Change: Strata's review of it, and Run review. */
+  review?: RowReview;
 }
 
 export interface RowMerge {
@@ -981,6 +994,7 @@ function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: bo
       (row) =>
         row.merge && (row.merge.plan.stack || row.merge.plan.single !== null || row.merge.error),
     );
+  const withReview = all.some((row) => row.review);
   const layout = useContext(LayoutContext);
   if (rows.length === 0 && all.length > 0) {
     return <div className="empty">Nothing matches your search.</div>;
@@ -989,7 +1003,10 @@ function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: bo
   return (
     <div className="list overflow-x-auto">
       <table
-        className={`w-full ${withRequested ? "min-w-[936px]" : withMerge ? "min-w-[1016px]" : "min-w-[840px]"} table-fixed border-collapse text-left`}
+        className="w-full table-fixed border-collapse text-left"
+        style={{
+          minWidth: (withRequested ? 936 : withMerge ? 1016 : 840) + (withReview ? 80 : 0),
+        }}
       >
         <colgroup>
           <col />
@@ -998,7 +1015,7 @@ function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: bo
           <col className="w-24" />
           {withRequested && <col className="w-24" />}
           <col className="w-40" />
-          <col className="w-28" />
+          <col className={withReview ? "w-48" : "w-28"} />
           {withMerge && <col className="w-44" />}
           <col className="w-10" />
         </colgroup>
@@ -1097,8 +1114,12 @@ function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: bo
                 >
                   {row.status?.label}
                 </td>
-                <td className="px-3 py-2.5">
-                  {row.strata && <span className="pill">{row.strata}</span>}
+                <td className="min-w-0 px-3 py-2.5">
+                  {row.review && !row.review.analysing && row.strata !== "Failed" ? (
+                    <TableReview review={row.review} prs={row.prs} />
+                  ) : (
+                    row.strata && <span className="pill">{row.strata}</span>
+                  )}
                 </td>
                 {withMerge && (
                   <td className="min-w-0 px-3 py-2.5">
