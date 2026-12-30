@@ -22,15 +22,34 @@ export { createGitHubPort, GitHubError, type GitHubPort } from "./github/port.js
 export type { PrStatus } from "./github/pr-status.js";
 export { ReviewRequestRefused } from "./github/request-review.js";
 export type { LivePrRead } from "./github/reviews.js";
+export {
+  bumpVersion,
+  gitBlobOid,
+  type RepoSkills,
+  type SaveSkill,
+  SkillConflictError,
+} from "./github/skills.js";
 export type { LayerAnswer, LayerJudge, LayerQuestion, LayerRequest } from "./layers/judge.js";
 export {
   LLM_TASKS,
   type LlmTask,
   REVIEW_TASKS,
   type ReviewTask,
+  STE_RULE,
   USAGE_FILE,
   type UsageEntry,
 } from "./llm.js";
+export {
+  BUILT_IN_SKILLS,
+  builtInMethod,
+  DEFAULT_RULES,
+  qualitySkillFile,
+  type ReviewPrompts,
+  RULE_TITLES,
+  reviewPrompts,
+  skillName,
+  withDefaultRules,
+} from "./review/method.js";
 export {
   loadRepoSettings,
   type RepoSettings,

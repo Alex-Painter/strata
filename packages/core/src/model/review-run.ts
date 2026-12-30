@@ -11,6 +11,7 @@ import type { LivePr } from "./approval.js";
 import type { Hunk } from "./change.js";
 import type { ChangeReport } from "./report.js";
 import { type CommentSide, commentTarget } from "./review.js";
+import type { MethodUsed } from "./review-process.js";
 import type { StackPr } from "./stack.js";
 
 export type FindingVerdict = "fix-now" | "follow-up" | "skip";
@@ -109,6 +110,8 @@ export interface ReviewRound {
   createdAt: string;
   /** When Strata last looked and found nothing new to review. */
   checkedAt: string | null;
+  /** The skills and rules the round was reviewed with; null for a round from before Strata kept them. */
+  method: MethodUsed | null;
 }
 
 export interface ReviewRunsResponse {

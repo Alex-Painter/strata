@@ -4,6 +4,7 @@ export {
   type FakeGitHub,
   type FakeRequests,
   type FakeReview,
+  type FakeSkillRepo,
   fakeGitHub,
   forcePushed,
   ghTime,

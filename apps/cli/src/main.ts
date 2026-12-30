@@ -68,6 +68,7 @@ async function review(engine: Engine, report: ChangeReport): Promise<void> {
       id: "",
       changeId: "",
       number: 1,
+      method: null,
       skipped: skip,
       createdAt: new Date().toISOString(),
       checkedAt: null,

@@ -19,6 +19,7 @@ import { readPrTexts } from "./github/pr-text.js";
 import { readPrThreads } from "./github/pr-threads.js";
 import { requestReview } from "./github/request-review.js";
 import { approvePr, readLivePr, submitReview } from "./github/reviews.js";
+import { readSkills, saveSkill } from "./github/skills.js";
 import { createLlmLayerJudge, type LayerJudge } from "./layers/judge.js";
 import { type AskJson, cachedAsk, createLlm, type LlmSettings, tagUsage } from "./llm.js";
 import { serialize } from "./lock.js";
@@ -100,6 +101,12 @@ export const createEngine: CreateEngine = (config) => {
     },
     readPr(repo, number) {
       return readLivePr(githubPort(config), repo, number);
+    },
+    readReviewSkills(source) {
+      return readSkills(githubPort(config), source);
+    },
+    saveReviewSkill(save) {
+      return saveSkill(githubPort(config), save);
     },
     mergePrs(repo, prs) {
       return mergePrs(githubPort(config), repo, prs);

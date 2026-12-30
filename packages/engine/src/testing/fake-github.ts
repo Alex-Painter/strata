@@ -57,6 +57,12 @@ import {
   type ReviewNode,
   type ReviewPage,
 } from "../github/reviews.js";
+import {
+  gitBlobOid,
+  SAVE_SKILL_MUTATION,
+  SKILL_FILE_QUERY,
+  SKILLS_QUERY,
+} from "../github/skills.js";
 import type { VerificationNode, VerificationPage } from "../github/verification.js";
 
 export interface FakeGitHub extends GitHubPort {
@@ -78,7 +84,8 @@ export interface FakeGitHub extends GitHubPort {
       | "review-request-read"
       | "request-reviews"
       | "retarget"
-      | "merge";
+      | "merge"
+      | "skills";
     variables: Record<string, unknown>;
   }[];
   prs: PrNode[];
@@ -108,8 +115,21 @@ export interface FakeGitHub extends GitHubPort {
   requiredChecks: string[];
   /** Checks on each PR's head commit, by PR number. */
   checkRuns: Record<number, { name: string; conclusion: string | null }[]>;
+  /**
+   * A skills repo the token can read and write, by `owner/name`: the branch's
+   * head commit and its files. Commits sent through the fake land here.
+   */
+  skillRepos: Record<string, FakeSkillRepo>;
   /** Runs on each merge the fake accepts, and gives the merge commit, such as a real squash in a repo. */
   onMerge?: (pr: PrNode, trunk: string) => Promise<string>;
+}
+
+export interface FakeSkillRepo {
+  branch: string;
+  head: string;
+  files: Record<string, string>;
+  /** The commits made through the fake, oldest first. */
+  commits: { oid: string; headline: string; paths: string[] }[];
 }
 
 export interface FakeReview {
@@ -172,6 +192,7 @@ export function fakeGitHub(
     replies: {},
     comments: {},
     openThreads: {},
+    skillRepos: {},
     async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
       if (query === VIEWER_QUERY) {
         const page: ViewerPage = { viewer: { login: fake.viewer } };
@@ -351,6 +372,10 @@ export function fakeGitHub(
               : null,
         };
         return page as T;
+      }
+      if (query === SKILLS_QUERY || query === SKILL_FILE_QUERY || query === SAVE_SKILL_MUTATION) {
+        fake.calls.push({ query: "skills", variables });
+        return skillsAnswer(fake, query, variables) as T;
       }
       if (`${variables.owner}/${variables.name}` !== repo) {
         return { repository: null } as T;
@@ -871,5 +896,83 @@ function verificationNode(pr: PrNode, given: Partial<VerificationNode>): Verific
     reviews: null,
     comments: null,
     ...given,
+  };
+}
+
+function skillsAnswer(
+  fake: FakeGitHub,
+  query: string,
+  variables: Record<string, unknown>,
+): unknown {
+  const blob = (repo: FakeSkillRepo, expression: unknown) => {
+    const path = String(expression).slice(repo.branch.length + 1);
+    const text = repo.files[path];
+    return text === undefined ? null : { oid: gitBlobOid(text), text };
+  };
+  if (query === SAVE_SKILL_MUTATION) {
+    const input = variables.input as {
+      branch: { repositoryNameWithOwner: string; branchName: string };
+      message: { headline: string };
+      expectedHeadOid: string;
+      fileChanges: { additions: { path: string; contents: string }[] };
+    };
+    const repo = fake.skillRepos[input.branch.repositoryNameWithOwner];
+    if (!repo) throw new GitHubError(`GitHub GraphQL: Could not resolve to a Repository.`);
+    if (input.expectedHeadOid !== repo.head) {
+      throw new GitHubError(
+        `GitHub GraphQL: Expected branch to point to "${input.expectedHeadOid}" but it did not.`,
+      );
+    }
+    for (const file of input.fileChanges.additions) {
+      repo.files[file.path] = Buffer.from(file.contents, "base64").toString("utf8");
+    }
+    const oid = `c${String(repo.commits.length + 1).padStart(39, "0")}`;
+    repo.commits.push({
+      oid,
+      headline: input.message.headline,
+      paths: input.fileChanges.additions.map((file) => file.path),
+    });
+    repo.head = oid;
+    return {
+      createCommitOnBranch: {
+        commit: {
+          oid,
+          url: `https://github.com/${input.branch.repositoryNameWithOwner}/commit/${oid}`,
+        },
+      },
+    };
+  }
+  const repo = fake.skillRepos[`${variables.owner}/${variables.name}`];
+  if (!repo) return { repository: null };
+  const ref = variables.ref === `refs/heads/${repo.branch}` ? repo.head : null;
+  if (query === SKILL_FILE_QUERY) {
+    return {
+      repository: {
+        ref: ref ? { target: { oid: ref } } : null,
+        file: blob(repo, variables.file),
+        plugin: blob(repo, variables.plugin),
+      },
+    };
+  }
+  const log = (path: unknown) => {
+    const last = [...repo.commits].reverse().find((c) => c.paths.includes(String(path)));
+    return { nodes: last ? [{ oid: last.oid }] : [] };
+  };
+  return {
+    repository: {
+      ref: ref
+        ? {
+            target: {
+              oid: ref,
+              reviewLog: log(variables.reviewPath),
+              bugsLog: log(variables.bugsPath),
+              qualityLog: log(variables.qualityPath),
+            },
+          }
+        : null,
+      review: blob(repo, variables.review),
+      bugs: blob(repo, variables.bugs),
+      quality: blob(repo, variables.quality),
+    },
   };
 }

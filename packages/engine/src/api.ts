@@ -26,6 +26,9 @@ import type {
   RepoRef,
   ReviewEvent,
   ReviewFinding,
+  ReviewMethod,
+  SkillsRepo,
+  SkillText,
   SkippedPr,
   Stack,
 } from "@strata/core";
@@ -34,6 +37,7 @@ import type { AuthoredPrs } from "./github/authored.js";
 import type { GitHubPort } from "./github/port.js";
 import type { PrStatus } from "./github/pr-status.js";
 import type { LivePrRead } from "./github/reviews.js";
+import type { RepoSkills, SaveSkill } from "./github/skills.js";
 import type { LayerJudge } from "./layers/judge.js";
 import type { LlmTask, UsageEntry } from "./llm.js";
 
@@ -275,6 +279,10 @@ export interface Engine {
    * person asked for a review: it is the costliest thing Strata asks Claude.
    */
   reviewChange(request: ReviewChangeRequest): Promise<ReviewOutcome>;
+  /** The reviewer's skills from their repo, in one GraphQL request; a file that is not there is null. */
+  readReviewSkills(source: SkillsRepo): Promise<RepoSkills>;
+  /** Saves one skill as one commit on the repo's branch. Throws SkillConflictError when the file moved on. */
+  saveReviewSkill(save: SaveSkill): Promise<{ skill: SkillText; commitUrl: string }>;
 }
 
 export interface ReviewChangeRequest extends ProgressOptions {
@@ -286,6 +294,8 @@ export interface ReviewChangeRequest extends ProgressOptions {
   round: number;
   /** The server's Change id, written on each usage line of the run. */
   changeId?: string;
+  /** The skills and rules to review with; Strata's built-in method when not given. */
+  method?: ReviewMethod;
 }
 
 /** The last round, and what it read. */

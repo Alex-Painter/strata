@@ -5,6 +5,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import {
   type ChangeReport,
   commentTarget,
+  DEFAULT_SKILLS_REPO,
   parseChangeInput,
   type ReviewFinding,
 } from "@strata/core";
@@ -14,6 +15,7 @@ import { ChatUnavailableError, createEngine } from "../engine.js";
 import type { UsageEntry } from "../llm.js";
 import { settingsPath } from "../settings.js";
 import { type FeatureShape, featureShape, type ShapeRepo } from "../testing/feature-shapes.js";
+import { builtInMethod } from "./method.js";
 import { plainComment } from "./review.js";
 
 let dataDir: string;
@@ -294,6 +296,23 @@ describe("reviewChange", () => {
     expect(second.findings).toEqual(first.findings);
     expect(done.usage.filter((u) => u.cached).map((u) => u.task)).toEqual([
       "review-bugs",
+      "review-quality",
+      "review-merge",
+    ]);
+  });
+
+  it("asks again after an edit to the skills, and sends the skill to the step", async () => {
+    let report: ChangeReport | null = null;
+    const claude = threeFindings(() => report as ChangeReport);
+    const done = await setup("stack", claude.client);
+    report = done.report;
+    await review(done.engine, report);
+    const method = builtInMethod(DEFAULT_SKILLS_REPO.paths);
+    method.skills.bugs.text = "# Thermo\n\nLook at every IAM permission.";
+    await review(done.engine, report, { method });
+    expect(claude.sent.map((s) => s.step)).toEqual(["bugs", "quality", "merge", "bugs"]);
+    expect(claude.sent.at(-1)?.system).toContain("Look at every IAM permission.");
+    expect(done.usage.filter((u) => u.cached).map((u) => u.task)).toEqual([
       "review-quality",
       "review-merge",
     ]);

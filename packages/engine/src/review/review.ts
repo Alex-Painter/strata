@@ -14,6 +14,7 @@ import {
   byVerdict,
   type ChangeReport,
   type CommentSide,
+  DEFAULT_SKILLS_REPO,
   type FindingAnchor,
   type FindingLens,
   type FindingPlace,
@@ -48,16 +49,8 @@ import {
   threadsText,
   threadText,
 } from "./material.js";
-import {
-  AGAIN_SCHEMA,
-  AGAIN_SYSTEM,
-  BUGS_SYSTEM,
-  MERGE_SCHEMA,
-  MERGE_SYSTEM,
-  PASS_SCHEMA,
-  QUALITY_SYSTEM,
-  REVIEW_PROMPT_VERSION,
-} from "./prompts.js";
+import { builtInMethod, type ReviewPrompts, reviewPrompts } from "./method.js";
+import { AGAIN_SCHEMA, MERGE_SCHEMA, PASS_SCHEMA, REVIEW_PROMPT_VERSION } from "./prompts.js";
 
 export interface ReviewContext {
   llm: LlmSettings;
@@ -156,7 +149,8 @@ export async function runReview(
     await largeFilesText(report, context.readFile),
   ].filter((text) => text !== "");
   const aside = all.filter((hunk) => !inScope.includes(hunk));
-  const step = reviewStep(request, context, {
+  const prompts = reviewPrompts(request.method ?? builtInMethod(DEFAULT_SKILLS_REPO.paths));
+  const step = reviewStep(request, context, prompts, {
     scope: inScope.map((h) => h.id),
     aside: aside.map((h) => h.id),
     comments: (threads ?? []).flatMap((t) => t.remarks.map((r) => r.id)),
@@ -221,7 +215,7 @@ export async function runReview(
           const answer = (await askReview(
             {
               task,
-              system: task === "review-bugs" ? BUGS_SYSTEM : QUALITY_SYSTEM,
+              system: task === "review-bugs" ? prompts.bugs : prompts.quality,
               prompt,
               schema: PASS_SCHEMA,
             },
@@ -255,7 +249,7 @@ export async function runReview(
       const answer = (await askReview(
         {
           task: "review-merge",
-          system: MERGE_SYSTEM,
+          system: prompts.merge,
           prompt: [
             ...material,
             `## The hunks that the findings are about\n\n${hunksText(all.filter((h) => labelled.some((f) => f.anchor.hunkId === h.id)))}`,
@@ -296,7 +290,7 @@ export async function runReview(
         const raw = (await askReview(
           {
             task: "review-again",
-            system: AGAIN_SYSTEM,
+            system: prompts.again,
             prompt: [
               ...material,
               `## The earlier findings\n\n${last.findings.map((f) => earlierText(report, f, threads ?? [])).join("\n\n") || "None."}`,
@@ -422,10 +416,18 @@ function carry(
   };
 }
 
+const STEP_PROMPT: Record<ReviewTask, keyof ReviewPrompts> = {
+  "review-bugs": "bugs",
+  "review-quality": "quality",
+  "review-merge": "merge",
+  "review-again": "again",
+};
+
 /** Runs one step, or reads its saved answer. */
 function reviewStep(
   request: ReviewChangeRequest,
   context: ReviewContext,
+  prompts: ReviewPrompts,
   code: { scope: string[]; aside: string[]; comments: string[] },
 ) {
   const dir = join(context.dataDir, "llm-cache", "reviews");
@@ -435,8 +437,10 @@ function reviewStep(
     run: (onRead: (read: (reads: number) => void) => Parameters<typeof askReview>[1]) => Promise<T>,
   ): Promise<T> => {
     const model = context.llm.models[task];
+    // The method's text is part of the key: an edit to a skill or a rule asks Claude again.
+    const system = prompts[STEP_PROMPT[task]];
     const key = createHash("sha256")
-      .update(JSON.stringify({ version: REVIEW_PROMPT_VERSION, task, model, code, extra }))
+      .update(JSON.stringify({ version: REVIEW_PROMPT_VERSION, task, model, system, code, extra }))
       .digest("hex");
     const file = join(dir, `${key}.json`);
     const saved = (await readCached(file)) as T | null;
