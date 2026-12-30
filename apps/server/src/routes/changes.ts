@@ -156,9 +156,12 @@ export function changeRoutes(deps: AppDeps) {
   // Opening a Change whose latest run left out Claude's summaries runs it
   // again with them. Only after a run that finished: a failed one waits for
   // "Run again", so a broken run does not repeat on each poll.
+  // `?prefetch=1` is the web app reading ahead of a click: it gets the saved
+  // Change and starts nothing, neither a GitHub read nor a run.
   app.get("/changes/:id", async (c) => {
     const found = owned(c);
     if (!found) return c.json({ error: "Not found." }, 404);
+    if (c.req.query("prefetch") === "1") return c.json<ChangeDetail>(detail(found));
     await prStatus.refresh(c.get("user").id, [found], "change");
     const row = owned(c) ?? found;
     const shown = detail(row);

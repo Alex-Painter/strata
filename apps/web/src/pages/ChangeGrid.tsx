@@ -6,6 +6,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { Spinner } from "../components/Spinner";
 import { ago } from "../lib/format";
 import { prUrl } from "../lib/github";
+import { usePrefetchOnIntent } from "../lib/prefetch";
 import type { ReviewStatusKind } from "../lib/status";
 import { PrLink, type Row, type RowMerge, TONE } from "./ChangesPage";
 import { CommentPanel, LevelCounts, withPeopleCount } from "./OpenComments";
@@ -190,6 +191,7 @@ function RowShell({
   children: ReactNode;
 }) {
   const [, navigate] = useLocation();
+  const readAhead = usePrefetchOnIntent(row.href);
   const open = (event: MouseEvent) => {
     if ((event.target as Element).closest("a, button")) return;
     if (row.href) navigate(row.href);
@@ -197,7 +199,7 @@ function RowShell({
   };
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the title inside is the keyboard target.
-    <article className={`cursor-pointer ${className}`} style={style} onClick={open}>
+    <article className={`cursor-pointer ${className}`} style={style} onClick={open} {...readAhead}>
       {children}
     </article>
   );

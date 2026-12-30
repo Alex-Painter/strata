@@ -195,6 +195,13 @@ describe("the assignment search", () => {
     expect(systems).toEqual([]);
     const bottomTitle = (await list())[0]?.title;
 
+    // Reading ahead of a click starts nothing: no run, so no Claude call.
+    const ahead = await app.request(`/api/changes/${(await list())[0]?.id}?prefetch=1`);
+    expect(((await ahead.json()) as ChangeDetail).report?.analysis.summariesDeferred).toBe(true);
+    await runs.idle();
+    expect(systems).toEqual([]);
+    expect(runCount()).toBe(1);
+
     const opened = await open();
     expect(opened.report?.analysis.summariesDeferred).toBe(true);
     expect(opened.run?.status).toBe("queued");

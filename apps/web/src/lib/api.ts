@@ -157,6 +157,9 @@ export const api = {
   /** Starts that search now, or joins the one going. */
   searchAssigned: () => request<AssignedStatus>("/api/assigned/search", post({})),
   change: (id: string) => request<ChangeDetail>(`/api/changes/${encodeURIComponent(id)}`),
+  /** The saved Change, read ahead of a click: starts no GitHub read and no run. */
+  prefetchChange: (id: string) =>
+    request<ChangeDetail>(`/api/changes/${encodeURIComponent(id)}?prefetch=1`),
   createChange: (body: CreateChangeRequest, options: PollOptions = {}) =>
     untilDone(
       () =>

@@ -50,6 +50,9 @@ const assigned = new AssignedSearch(db, engineFor, runs, config.assignedRepos);
 const live = new LiveHub();
 const prStatus = new PrStatusRefresher(db, engineFor, {
   onError: (error) => console.warn(`[strata] Reading PR status failed: ${error}`),
+  // Pages answer at once with the saved status; a newer one reaches the open
+  // tab as a live update a moment later, so no click waits for GitHub.
+  waitMs: 0,
   onChanged: (userId, ids) => live.emit(userId, { type: "changes", ids }),
 });
 new LiveWatcher(db, live, prStatus, assigned).start();

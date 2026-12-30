@@ -28,6 +28,7 @@ import { Info } from "../components/Info";
 import { api, isPending, pollStacks } from "../lib/api";
 import { ago, countPrs, formatDateTime, yoursLabel } from "../lib/format";
 import { prUrl } from "../lib/github";
+import { prefetchHref, usePrefetchAhead } from "../lib/prefetch";
 import { matchesSearch } from "../lib/search";
 import { type ReviewStatus, type ReviewStatusKind, reviewStatus } from "../lib/status";
 import { useStored } from "../lib/stored";
@@ -1062,6 +1063,9 @@ function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: bo
     );
   const withReview = all.some((row) => row.review);
   const layout = useContext(LayoutContext);
+  const queryClient = useQueryClient();
+  // The first rows' Changes are read ahead, so opening one shows it at once.
+  usePrefetchAhead(rows.map((row) => row.href));
   if (rows.length === 0 && all.length > 0) {
     return <div className="empty">Nothing matches your search.</div>;
   }
@@ -1115,6 +1119,8 @@ function ChangeTable({ rows: all, mergeColumn }: { rows: Row[]; mergeColumn?: bo
               <tr
                 key={row.key}
                 className="cursor-pointer border-b border-line last:border-b-0 hover:bg-hover"
+                onPointerEnter={() => prefetchHref(queryClient, row.href)}
+                onFocus={() => prefetchHref(queryClient, row.href)}
                 onClick={(event) => {
                   if ((event.target as Element).closest("a, button")) return;
                   if (row.href) navigate(row.href);
