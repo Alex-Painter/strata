@@ -31,6 +31,11 @@ export const FEATURES: Record<string, { label: string; color: string; info: stri
     color: "var(--accent)",
     info: "Claude says why the Change exists, from the PR descriptions, commits, comments and tests.",
   },
+  "comment-level": {
+    label: "Comment levels",
+    color: "var(--hl-comment)",
+    info: "Sorts the open review comments on Your PRs into high, medium and low.",
+  },
   "review-bugs": {
     label: "Review: bugs",
     color: "var(--hl-keyword)",

@@ -20,6 +20,7 @@ import type {
   MeResponse,
   MergeRequest,
   MergeResponse,
+  OpenCommentsResponse,
   PendingResponse,
   PostChatMessageRequest,
   RepoSettingsResponse,
@@ -136,6 +137,11 @@ export const api = {
     ),
   /** `repo` is `owner/name`. Your own open PRs there, newest update first. */
   authored: (repo: string) => request<AuthoredResponse>(`/api/repos/${repoPath(repo)}/authored`),
+  /** Open review comments that people left on some of your PRs, each with a level. */
+  openComments: (repo: string, prs: number[]) =>
+    request<OpenCommentsResponse>(
+      `/api/repos/${repoPath(repo)}/open-comments?prs=${prs.join(",")}`,
+    ),
   /** Merges your own PRs on GitHub, bottom first. */
   merge: (repo: string, body: MergeRequest) =>
     request<MergeResponse>(`/api/repos/${repoPath(repo)}/merge`, post(body)),

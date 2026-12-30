@@ -8,6 +8,7 @@ import { ago } from "../lib/format";
 import { prUrl } from "../lib/github";
 import type { ReviewStatusKind } from "../lib/status";
 import { PrLink, type Row, type RowMerge, TONE } from "./ChangesPage";
+import { CommentPanel, LevelCounts, withPeopleCount } from "./OpenComments";
 import { PrReviewLine, ReviewButton, reviewError, useStartReview } from "./RowReview";
 
 /**
@@ -288,6 +289,8 @@ const LANE_BOX = 336;
 function LaneRow({ row }: { row: Row }) {
   const start = useStartReview(row.review?.changeId);
   const error = row.review ? reviewError(row.review, start) : null;
+  const boxes = boxesOf(row);
+  const single = boxes.length === 1;
   return (
     <RowShell row={row} className="flex min-w-max flex-col gap-3 px-4 pt-3.5 pb-4 hover:bg-hover">
       <div className="flex min-w-0 items-center gap-3">
@@ -303,13 +306,24 @@ function LaneRow({ row }: { row: Row }) {
         {row.merge && <MergeStack merge={row.merge} />}
         <GitHubButton row={row} />
       </div>
-      <div className="flex items-stretch">
-        {boxesOf(row).map((pr, i) => (
-          <div key={pr.number} className="flex items-stretch">
-            {i > 0 && <Joint width={18} />}
-            <LaneBox row={row} pr={pr} />
-          </div>
-        ))}
+      {/* One box: its open comments beside it. A stack: under its boxes. */}
+      <div className={single ? "flex items-start gap-4" : "flex flex-col gap-3"}>
+        <div className="flex items-stretch">
+          {boxes.map((pr, i) => (
+            <div key={pr.number} className="flex items-stretch">
+              {i > 0 && <Joint width={18} />}
+              <LaneBox row={row} pr={pr} />
+            </div>
+          ))}
+        </div>
+        {row.comments && (
+          <CommentPanel
+            comments={row.comments}
+            showPr={!single}
+            className="shrink-0"
+            width={single ? 640 : Math.max(700, boxes.length * LANE_BOX + (boxes.length - 1) * 18)}
+          />
+        )}
       </div>
       {row.merge?.error && (
         <p role="alert" className="text-[13px] text-del">
@@ -338,6 +352,12 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
   // "Yours" only where it tells you something: in a stack with other authors.
   const marked = mine && !done && (row.mineKind !== "yours" || authorsOf(row).length > 1);
   const author = pr.author && !(row.mineKind === "yours" && mine) ? pr.author : null;
+  // Once read, this PR's open comments from people, by level.
+  const open =
+    row.comments && !row.comments.loading.includes(pr.number)
+      ? row.comments.list.filter((c) => c.pr === pr.number)
+      : null;
+  const hasOpen = open && open.length > 0 ? open : null;
   return (
     <div
       title={boxTitle(row, pr)}
@@ -389,7 +409,7 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
             }
           >
             <span className="truncate" title={stage.next}>
-              {stage.label}
+              {withPeopleCount(stage.label, open ? open.length : null)}
             </span>
             <Reviewers reviewers={pr.reviewers ?? []} />
           </Check>
@@ -430,7 +450,19 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
             </span>
           </Check>
         ))}
-        <Comments comments={pr.comments} />
+        {hasOpen ? (
+          <Check
+            icon={
+              <span className="flex text-chg">
+                <Icon name="comment" />
+              </span>
+            }
+          >
+            <LevelCounts comments={hasOpen} />
+          </Check>
+        ) : (
+          <Comments comments={pr.comments} />
+        )}
         {row.review && <PrReviewLine review={row.review} pr={pr} />}
       </ul>
       <div className="flex min-h-[30px] min-w-0 items-center gap-2.5 border-line border-t pt-[11px] text-muted">

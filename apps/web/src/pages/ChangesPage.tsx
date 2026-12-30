@@ -9,6 +9,7 @@ import {
   type MergeGroup,
   type MergePlan,
   mergePlan,
+  type OpenCommentsResponse,
   type PathPr,
   type ReviewStage,
   type ReviewStageKind,
@@ -31,6 +32,7 @@ import { matchesSearch } from "../lib/search";
 import { type ReviewStatus, type ReviewStatusKind, reviewStatus } from "../lib/status";
 import { useStored } from "../lib/stored";
 import { ChangeGrid, type HomeLayout, isLayout, LayoutSwitch, TableMerge } from "./ChangeGrid";
+import { type RowComments, withPeopleCount } from "./OpenComments";
 import { type RowReview, TableReview } from "./RowReview";
 
 /**
@@ -128,6 +130,32 @@ export function YoursPage({ me }: { me: MeResponse }) {
       refetchInterval: pollStacks,
     })),
   });
+  // Only your open, non-draft PRs that GitHub says have open threads.
+  const withThreads = repos.map((_, i) =>
+    (authored[i]?.data?.prs ?? [])
+      .filter(
+        (pr) =>
+          pr.state === "open" &&
+          !pr.draft &&
+          pr.comments &&
+          pr.comments.threads > pr.comments.resolved,
+      )
+      .map((pr) => pr.number)
+      .slice(0, 25),
+  );
+  const openComments = useQueries({
+    queries: repos.map((repo, i) => ({
+      queryKey: ["open-comments", repo, withThreads[i]?.join(",") ?? ""],
+      queryFn: () => api.openComments(repo, withThreads[i] ?? []),
+      enabled: (withThreads[i]?.length ?? 0) > 0,
+      refetchInterval: 60_000,
+      placeholderData: (previous: OpenCommentsResponse | undefined) => previous,
+    })),
+  });
+  const commentsOf = (i: number): YourComments => ({
+    asked: withThreads[i] ?? [],
+    data: openComments[i]?.data ?? null,
+  });
   const yours = repos.map((repo, i) => {
     const stacksData = stackLists[i]?.data;
     return yourRepo(
@@ -156,6 +184,7 @@ export function YoursPage({ me }: { me: MeResponse }) {
               ) : (
                 <YourPrs
                   repos={yours}
+                  comments={repos.map((_, i) => commentsOf(i))}
                   errors={authored.flatMap((q, i) =>
                     q.error ? [`${repos[i]}: ${q.error.message}`] : [],
                   )}
@@ -411,7 +440,40 @@ const GROUPS: { id: MergeGroup; label: string; info: string }[] = [
   { id: "draft", label: "Draft", info: "Stacks where every one of your open PRs is a draft." },
 ];
 
-function YourPrs({ repos, errors }: { repos: YourRepo[]; errors: string[] }) {
+/** The open comments asked for in one repo, and the answer once it comes. */
+interface YourComments {
+  asked: number[];
+  data: OpenCommentsResponse | null;
+}
+
+/** The row's share of its repo's open comments: only its own PRs. */
+function rowComments(row: Row, found: YourComments | undefined): RowComments | undefined {
+  if (!found || found.asked.length === 0) return undefined;
+  const numbers = new Set(row.prs.map((pr) => pr.number));
+  const asked = found.asked.filter((n) => numbers.has(n));
+  if (asked.length === 0) return undefined;
+  const list = (found.data?.comments ?? []).filter((c) => numbers.has(c.pr));
+  return { list, loading: found.data ? [] : asked, notes: found.data?.notes ?? [] };
+}
+
+/** The row's "N open threads from X" counts people's threads only, once they are read. */
+function peopleCount(row: Row): Row {
+  // A stack's status is about one of its PRs; the count is left as GitHub gives it.
+  if (!row.status || !row.comments || row.comments.loading.length > 0 || row.prs.length > 1)
+    return row;
+  const label = withPeopleCount(row.status.label, row.comments.list.length);
+  return label === row.status.label ? row : { ...row, status: { ...row.status, label } };
+}
+
+function YourPrs({
+  repos,
+  comments = [],
+  errors,
+}: {
+  repos: YourRepo[];
+  comments?: YourComments[];
+  errors: string[];
+}) {
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
   const query = useContext(SearchContext);
@@ -480,9 +542,11 @@ function YourPrs({ repos, errors }: { repos: YourRepo[]; errors: string[] }) {
   };
 
   const waitingFor = repos.filter((r) => !r.rows).map((r) => r.repo);
-  const rows = repos.flatMap((r) =>
+  const rows = repos.flatMap((r, i) =>
     (r.rows ?? []).flatMap((row): Row[] => {
-      const base = "lone" in row ? loneRow(row, open) : row;
+      const lone = "lone" in row ? loneRow(row, open) : row;
+      const found = rowComments(lone, comments[i]);
+      const base = found ? { ...lone, comments: found } : lone;
       return withMerge(base, r, merged, {
         sending: merging?.key === base.key ? merging.numbers : [],
         busy: merging !== null,
@@ -490,7 +554,7 @@ function YourPrs({ repos, errors }: { repos: YourRepo[]; errors: string[] }) {
         onMerge: (prs) => void merge(base.key, r.repo, prs),
         onReRequest: (n, logins) => void reRequest(base.key, r.repo, n, logins),
         reRequesting: reRequesting?.key === base.key ? reRequesting.number : null,
-      });
+      }).map((row) => peopleCount(row));
     }),
   );
   const shown = rows.filter((row) => rowMatches(row, query));
@@ -786,6 +850,8 @@ export interface Row {
   merge?: RowMerge;
   /** For a row that is a Change: Strata's review of it, and Run review. */
   review?: RowReview;
+  /** On Your PRs: open review comments from people on your PRs in the row. */
+  comments?: RowComments;
 }
 
 export interface RowMerge {
