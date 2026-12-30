@@ -19,6 +19,8 @@
  *   asks for a comment on a PR ("comment on #10"), it reads the hunk in that
  *   PR's own diff too, then drafts a comment on its first added line and one
  *   on the PR as a whole.
+ * - Open comment levels: a thread that says a row is lost, or names a bug or
+ *   a permission, is high; one with a question is medium; the rest are low.
  * - Review runs (streamed, with tools and a JSON schema): each step reads the
  *   first hunk, then answers. The bug pass finds one problem on the first added
  *   line of each of the first three files, and one on a hunk that does not
@@ -44,13 +46,15 @@ interface Group {
 
 export function fixtureClaude(body: MessageBody): unknown {
   const prompt = body.messages[0]?.content ?? "";
-  const answer = body.system.includes("sort the files of a code change")
-    ? { files: sorted(prompt) }
-    : body.system.includes("why a code change exists")
-      ? { why: why(prompt) }
-      : body.system.includes("one pull request")
-        ? { summary: partSummary(prompt) }
-        : wholeStack(prompt);
+  const answer = body.system.includes("sort the open review comments")
+    ? { comments: levels(prompt) }
+    : body.system.includes("sort the files of a code change")
+      ? { files: sorted(prompt) }
+      : body.system.includes("why a code change exists")
+        ? { why: why(prompt) }
+        : body.system.includes("one pull request")
+          ? { summary: partSummary(prompt) }
+          : wholeStack(prompt);
   return {
     id: "msg_fixture",
     type: "message",
@@ -83,6 +87,21 @@ function why(prompt: string) {
     { text: `The authors say: ${words}.`, sources: [{ label, quote: words }] },
     { text: "This sentence quotes words that are not there.", sources: [{ label, quote: "zzz" }] },
   ];
+}
+
+function levels(prompt: string) {
+  return prompt
+    .split(/^## /m)
+    .slice(1)
+    .map((part) => {
+      const label = /^(t\d+) /.exec(part)?.[1] ?? "";
+      const text = part.replace(/```[\s\S]*?```/g, "");
+      return /lost|lose|bug|permission|security/i.test(text)
+        ? { label, level: "high", reason: "The comment says that data is lost." }
+        : text.includes("?")
+          ? { label, level: "medium", reason: "The comment asks a question." }
+          : { label, level: "low", reason: "The comment is not urgent." };
+    });
 }
 
 function sorted(prompt: string) {

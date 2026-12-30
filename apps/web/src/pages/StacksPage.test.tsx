@@ -188,6 +188,7 @@ it("opens the Change a path already has instead of analysing it again", async ()
       id: "chg_56",
       title: "Email admins",
       repo: "acme/app",
+      review: null,
       input: "acme/app#5",
       status: "done",
       origin: "added",

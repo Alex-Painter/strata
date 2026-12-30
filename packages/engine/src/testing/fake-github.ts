@@ -32,6 +32,11 @@ import {
   type MergeReadPage,
   RETARGET_MUTATION,
 } from "../github/merge.js";
+import {
+  OPEN_COMMENTS_QUERY,
+  type OpenCommentsPage,
+  type OpenThreadNode,
+} from "../github/open-comments.js";
 import { GitHubError, type GitHubPort } from "../github/port.js";
 import {
   type CommentNode,
@@ -67,6 +72,7 @@ export interface FakeGitHub extends GitHubPort {
       | "status"
       | "text"
       | "threads"
+      | "open-comments"
       | "merge-read"
       | "required-checks"
       | "review-request-read"
@@ -86,6 +92,8 @@ export interface FakeGitHub extends GitHubPort {
   reviews: Record<number, FakeReview[]>;
   /** Replies on the PR's line comments sent through the fake, by PR number and comment body. */
   replies: Record<number, { to: string; by: string; body: string }[]>;
+  /** Review threads for the open comments on Your PRs, by PR number. */
+  openThreads: Record<number, FakeThread[]>;
   /** Comments on the PR as a whole, by PR number. */
   comments: Record<number, { by: string; body: string }[]>;
   /** An error GitHub gives for an approval of the PR, such as a missing permission. */
@@ -113,6 +121,17 @@ export interface FakeReview {
   body?: string;
   /** Its line comments. */
   threads?: { path: string; line: number; side: string; body: string }[];
+}
+
+export interface FakeThread {
+  id: string;
+  path: string;
+  line: number;
+  resolved?: boolean;
+  outdated?: boolean;
+  hunk?: string;
+  /** In order; `bot` marks a GitHub App. */
+  comments: { by: string; body: string; at: string; bot?: boolean }[];
 }
 
 export interface FakeRequests {
@@ -152,6 +171,7 @@ export function fakeGitHub(
     checkRuns: {},
     replies: {},
     comments: {},
+    openThreads: {},
     async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
       if (query === VIEWER_QUERY) {
         const page: ViewerPage = { viewer: { login: fake.viewer } };
@@ -244,7 +264,8 @@ export function fakeGitHub(
       if (query === REQUEST_REVIEWS_MUTATION) {
         fake.calls.push({ query: "request-reviews", variables });
         const pr = byNodeId(fake, String(variables.id));
-        const asks = (fake.requests[pr.number] ??= {});
+        const asks = fake.requests[pr.number] ?? {};
+        fake.requests[pr.number] = asks;
         const logins = (variables.users as string[]).map((id) => id.replace(/^U_/, ""));
         asks.reviewers = [...new Set([...(asks.reviewers ?? []), ...logins])];
         return { requestReviews: { pullRequest: { number: pr.number } } } as T;
@@ -333,6 +354,43 @@ export function fakeGitHub(
       }
       if (`${variables.owner}/${variables.name}` !== repo) {
         return { repository: null } as T;
+      }
+      if (query === OPEN_COMMENTS_QUERY) {
+        fake.calls.push({ query: "open-comments", variables });
+        const node = fake.prs.find((pr) => pr.number === variables.number);
+        const page: OpenCommentsPage = {
+          repository: {
+            pullRequest: node
+              ? {
+                  number: node.number,
+                  author: node.author,
+                  reviewThreads: {
+                    nodes: (fake.openThreads[node.number] ?? []).map(
+                      (t): OpenThreadNode => ({
+                        id: t.id,
+                        isResolved: t.resolved ?? false,
+                        isOutdated: t.outdated ?? false,
+                        path: t.path,
+                        line: t.outdated ? null : t.line,
+                        originalLine: t.line,
+                        first: { nodes: [{ diffHunk: t.hunk ?? "" }] },
+                        comments: {
+                          totalCount: t.comments.length,
+                          nodes: t.comments.map((c, i) => ({
+                            body: c.body,
+                            createdAt: c.at,
+                            url: `https://github.com/${repo}/pull/${node.number}#discussion_${t.id}_${i}`,
+                            author: { __typename: c.bot ? "Bot" : "User", login: c.by },
+                          })),
+                        },
+                      }),
+                    ),
+                  },
+                }
+              : null,
+          },
+        };
+        return page as T;
       }
       if (query === PR_THREADS_QUERY) {
         fake.calls.push({ query: "threads", variables });

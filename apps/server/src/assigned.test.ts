@@ -7,6 +7,7 @@ import type {
   AuthoredResponse,
   ChangeDetail,
   ChangeSummary,
+  OpenCommentsResponse,
 } from "@strata/core/model";
 import { type Engine, type EngineConfig, settingsPath } from "@strata/engine";
 import { type DemoRepo, demoRepo, StackRepo } from "@strata/engine/testing";
@@ -434,5 +435,31 @@ describe("the assignment search", () => {
         .sort(),
     );
     expect(await list()).toEqual([]);
+  });
+
+  it("lists the open comments that people left on your PRs, with rule levels and no key", async () => {
+    demo.github.openThreads[4] = [
+      {
+        id: "T1",
+        path: "a.py",
+        line: 1,
+        comments: [{ by: "maya", body: "nit: rename", at: "2026-12-29T10:00:00Z" }],
+      },
+      {
+        id: "T2",
+        path: "a.py",
+        line: 2,
+        comments: [{ by: "maya", body: "This loses rows.", at: "2026-12-29T10:00:00Z" }],
+      },
+    ];
+    const { app } = setup();
+    const res = await app.request("/api/repos/acme/app/open-comments?prs=4");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as OpenCommentsResponse;
+    expect(body.comments.map((c) => [c.id, c.level])).toEqual([
+      ["T1", "low"],
+      ["T2", null],
+    ]);
+    expect((await app.request("/api/repos/acme/app/open-comments")).status).toBe(400);
   });
 });

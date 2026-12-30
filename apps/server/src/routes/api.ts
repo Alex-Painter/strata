@@ -12,6 +12,7 @@ import type {
   AuthoredResponse,
   ClaudeSettingsResponse,
   MeResponse,
+  OpenCommentsResponse,
   RepoSettingsResponse,
 } from "@strata/core/model";
 import {
@@ -84,6 +85,26 @@ export function apiRoutes(given: AppDeps) {
     try {
       const found = await deps.engineFor(c.get("user").id).findAuthored(repo);
       return c.json<AuthoredResponse>({ repo, viewer: found.viewer, prs: found.prs });
+    } catch (error) {
+      if (error instanceof GitHubError) return c.json({ error: error.message }, 502);
+      throw error;
+    }
+  });
+
+  // Open review threads that people started on some of your PRs, each with a
+  // level. Only the page that shows them asks, for PRs with open threads.
+  app.get("/repos/:owner/:name/open-comments", async (c) => {
+    const repo = `${c.req.param("owner")}/${c.req.param("name")}`;
+    const numbers = (c.req.query("prs") ?? "")
+      .split(",")
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0);
+    if (numbers.length === 0 || numbers.length > 25) {
+      return c.json({ error: "Give between 1 and 25 PR numbers in prs." }, 400);
+    }
+    try {
+      const found = await deps.engineFor(c.get("user").id).readOpenComments(repo, numbers);
+      return c.json<OpenCommentsResponse>({ repo, ...found });
     } catch (error) {
       if (error instanceof GitHubError) return c.json({ error: error.message }, 502);
       throw error;

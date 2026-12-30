@@ -4,12 +4,14 @@ import type { CreateEngine, EngineConfig, ResolvedChange } from "./api.js";
 import { type ChatTools, runChat } from "./chat/chat.js";
 import { type ReadFile, resolveAnchors } from "./chat/context.js";
 import { runChatOnPlan } from "./chat/plan-chat.js";
+import { levelComments } from "./comments/levels.js";
 import { NotImplementedError } from "./errors.js";
 import { RepoCache } from "./git/cache.js";
 import { git } from "./git/run.js";
 import { findAssigned } from "./github/assigned.js";
 import { findAuthored } from "./github/authored.js";
 import { mergePrs } from "./github/merge.js";
+import { readOpenThreads } from "./github/open-comments.js";
 import { createGitHubPort, GitHubError, type GitHubPort } from "./github/port.js";
 import { loadPrIndex, readCachedPrIndex, splitRepo } from "./github/pr-index.js";
 import { readPrStatus } from "./github/pr-status.js";
@@ -71,6 +73,30 @@ export const createEngine: CreateEngine = (config) => {
     },
     readPrStatus(repo, numbers) {
       return readPrStatus(githubPort(config), repo, numbers);
+    },
+    async readOpenComments(repo, numbers) {
+      const threads = await readOpenThreads(githubPort(config), repo, numbers);
+      const settings = await loadRepoSettings(config.dataDir, repo);
+      const notes: string[] = [];
+      if (!runLlm)
+        notes.push(
+          "Strata has no Anthropic key, so only comments marked nit or optional have a level.",
+        );
+      else if (!settings.sendCodeToAnthropic)
+        notes.push(
+          `${repo} does not send code to Anthropic, so only comments marked nit or optional have a level.`,
+        );
+      const llm = runLlm && settings.sendCodeToAnthropic ? tagUsage(runLlm, { repo }) : null;
+      const ask = llm
+        ? cachedAsk(llm, join(config.dataDir, "llm-cache", "comment-levels", "requests"))
+        : null;
+      const comments = await levelComments(
+        threads,
+        ask,
+        join(config.dataDir, "llm-cache", "comment-levels", "threads"),
+        config.log,
+      );
+      return { comments, notes };
     },
     readPr(repo, number) {
       return readLivePr(githubPort(config), repo, number);

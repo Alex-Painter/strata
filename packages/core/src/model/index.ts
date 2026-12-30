@@ -12,6 +12,7 @@ export * from "./input.js";
 export * from "./intent.js";
 export * from "./layers.js";
 export * from "./merge.js";
+export * from "./open-comments.js";
 export * from "./report.js";
 export * from "./review.js";
 export * from "./review-run.js";

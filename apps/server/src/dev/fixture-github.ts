@@ -247,6 +247,17 @@ const h18 = await remote.write(
   { "app/mcp/forecasting.py": lines("TOOLS = ['set_quota', 'set_seats']") },
   "main",
 );
+const h19 = await remote.write(
+  "b19",
+  {
+    "app/sync/batch.py": lines(
+      "def send_all(rows):",
+      "    for i in range(0, len(rows) - 50, 50):",
+      "        send(rows[i : i + 50])",
+    ),
+  },
+  "main",
+);
 const h16 = await remote.write(
   "b16",
   { "web/charts/README.md": lines("# Charts", "", "Trying a new chart library.") },
@@ -260,6 +271,7 @@ for (const [n, oid] of [
   [16, h16],
   [17, h17],
   [18, h18],
+  [19, h19],
 ] as const) {
   await remote.holdPr(n, oid);
 }
@@ -342,6 +354,87 @@ demo.github.prs.push(
     updatedAt: "2026-10-01T00:36:00Z",
   }),
 );
+// #19 has maya's open comments: a bug, a question, a nit and one on code that
+// changed since, plus a bot's thread that Your PRs leaves out. #12's open
+// thread is kim's, and the author replied last, so it waits on kim.
+demo.github.prs.push(
+  prNode(19, h19, {
+    ...talk(0, [1], [1, 1, 1, 2, 1]),
+    ...own,
+    title: "Batch CRM writes so a sync of a big account does not time out",
+    reviewDecision: "REVIEW_REQUIRED",
+    commits: rollup("SUCCESS"),
+    additions: 3,
+    deletions: 0,
+    reviewers: reviewers(reviewer("maya", "COMMENTED"), reviewer("lint-bot", "COMMENTED", true)),
+    updatedAt: "2026-10-01T00:37:00Z",
+  }),
+);
+const said = (by: string, body: string, at: string, bot = false) => ({ by, body, at, bot });
+demo.github.openThreads = {
+  12: [
+    {
+      id: "PRRT_12a",
+      path: "app/health.py",
+      line: 2,
+      hunk: '@@ -0,0 +1,2 @@\n+def health() -> dict:\n+    return {"ok": True}',
+      comments: [
+        said("kim", "Should this also check the database connection?", "2026-10-01T00:40:00Z"),
+        said("verify-bot", "Good idea. I will add it in a follow-up.", "2026-10-01T00:41:00Z"),
+      ],
+    },
+  ],
+  19: [
+    {
+      id: "PRRT_19a",
+      path: "app/sync/batch.py",
+      line: 2,
+      hunk: "@@ -0,0 +1,3 @@\n+def send_all(rows):\n+    for i in range(0, len(rows) - 50, 50):",
+      comments: [
+        said(
+          "maya",
+          "This drops the last batch when the count isn't a multiple of 50, so CRM rows are lost.",
+          "2026-10-01T00:42:00Z",
+        ),
+      ],
+    },
+    {
+      id: "PRRT_19b",
+      path: "app/sync/batch.py",
+      line: 3,
+      comments: [said("maya", "Could you add a test for the retry path?", "2026-10-01T00:43:00Z")],
+    },
+    {
+      id: "PRRT_19c",
+      path: "app/sync/batch.py",
+      line: 1,
+      comments: [said("maya", "nit: `send_all` → `send_in_batches`", "2026-10-01T00:44:00Z")],
+    },
+    {
+      id: "PRRT_19d",
+      path: "app/sync/batch.py",
+      line: 1,
+      outdated: true,
+      comments: [
+        said("maya", "Log the batch size so we can tune it later.", "2026-10-01T00:45:00Z"),
+        said("maya", "Not urgent, it can wait.", "2026-10-01T00:46:00Z"),
+      ],
+    },
+    {
+      id: "PRRT_19e",
+      path: "app/sync/batch.py",
+      line: 2,
+      comments: [said("lint-bot", "Line too long.", "2026-10-01T00:47:00Z", true)],
+    },
+    {
+      id: "PRRT_19f",
+      path: "app/sync/batch.py",
+      line: 3,
+      resolved: true,
+      comments: [said("maya", "Use a constant for 50.", "2026-10-01T00:41:00Z")],
+    },
+  ],
+};
 // GitHub blocks #17: the rule wants "CI success", and only "build" ran.
 demo.github.mergeState[17] = "BLOCKED";
 demo.github.requiredChecks = ["CI success"];

@@ -7,6 +7,7 @@ const change = (id: string, fields: Partial<ChangeSummary>): ChangeSummary => ({
   title: `Change ${id}`,
   repo: "acme/app",
   input: `acme/app#${id}`,
+  review: null,
   status: "done",
   origin: "assigned",
   yours: [],

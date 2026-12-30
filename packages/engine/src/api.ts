@@ -22,6 +22,7 @@ import type {
   FindingText,
   LeftOut,
   MergeResult,
+  OpenComment,
   RepoRef,
   ReviewEvent,
   ReviewFinding,
@@ -51,6 +52,8 @@ export const DEFAULT_MODELS: Readonly<Record<LlmTask, string>> = {
   chat: "claude-sonnet-5-5",
   /** The extra Ask round when an answer says it read code but made no tool call. */
   "chat-read-check": "claude-sonnet-5-5",
+  /** The level of each open review comment on Your PRs: a small, closed job. */
+  "comment-level": "claude-haiku-5-5",
   /** Review runs; Settings can move all four to another of REVIEW_MODELS. */
   "review-bugs": "claude-sonnet-5-6",
   "review-quality": "claude-sonnet-5-6",
@@ -228,6 +231,13 @@ export interface Engine {
    * GraphQL request per 100 PRs. No clone, no lock, no Claude.
    */
   readPrStatus(repo: string, numbers: number[]): Promise<Map<number, PrStatus>>;
+  /**
+   * The open review threads that people started on some of the token's
+   * user's PRs, each with a level: fixed rules first, then one Claude request
+   * per PR for the rest, cached per thread. Only call it for a page someone
+   * opened.
+   */
+  readOpenComments(repo: string, numbers: number[]): Promise<OpenCommentsResult>;
   /** One PR as GitHub shows it to the token's user now, with their latest review. */
   readPr(repo: string, number: number): Promise<LivePrRead>;
   /**
@@ -322,6 +332,12 @@ export interface ReviewSubmission {
   commitOid: string;
   /** Line comments; comments on the PR as a whole go in `body`. */
   threads: Array<{ path: string; line: number; side: CommentSide; body: string }>;
+}
+
+export interface OpenCommentsResult {
+  comments: OpenComment[];
+  /** Why some comments have no level. */
+  notes: string[];
 }
 
 export type CreateEngine = (config: EngineConfig) => Engine;

@@ -68,6 +68,7 @@ const detail = (id: string, tip: number): ChangeDetail => ({
     title: `Change ${id}`,
     repo: "acme/app",
     input: "acme/app#5",
+    review: null,
     status: null,
     origin: "added",
     yours: [],

@@ -19,6 +19,7 @@ export type LlmTask =
   | "change-why"
   | "chat"
   | "chat-read-check"
+  | "comment-level"
   | ReviewTask;
 
 /** The calls of a review run: two passes, the check that merges them, and a later round. */
@@ -38,6 +39,7 @@ export const LLM_TASKS: readonly LlmTask[] = [
   "change-why",
   "chat",
   "chat-read-check",
+  "comment-level",
   ...REVIEW_TASKS,
 ];
 
