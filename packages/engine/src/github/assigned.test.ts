@@ -73,6 +73,28 @@ describe("findAssigned", () => {
     );
   });
 
+  it("leaves out a PR that search still lists as open after it closed or merged", async () => {
+    const github = fakeGitHub(
+      "acme/app",
+      [
+        prNode(1, oid(1)),
+        prNode(2, oid(2), { state: "CLOSED" }),
+        prNode(3, oid(3), { state: "MERGED" }),
+      ],
+      { viewer: "alex" },
+    );
+    github.requests = {
+      1: { reviewers: ["alex"] },
+      2: { reviewers: ["alex"] },
+      3: { assignees: ["alex"] },
+    };
+    github.staleSearch = new Set([2, 3]);
+
+    const found = await findAssigned(github, "acme/app");
+
+    expect(found.prs.map((pr) => pr.number)).toEqual([1]);
+  });
+
   it("returns no PRs when nothing is asked of you", async () => {
     const github = fakeGitHub("acme/app", [prNode(1, oid(1))], { viewer: "alex" });
     expect(await findAssigned(github, "acme/app")).toEqual({ viewer: "alex", prs: [] });

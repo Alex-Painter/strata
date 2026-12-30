@@ -26,7 +26,7 @@ query StrataAuthored($q: String!, $cursor: String) {
     nodes {
       __typename
       ... on PullRequest {
-        number title url isDraft createdAt updatedAt
+        number title url state isDraft createdAt updatedAt
         headRefOid headRefName baseRefName mergeable mergeStateStatus
         author { login }
         repository { nameWithOwner defaultBranchRef { name } }
@@ -54,6 +54,8 @@ export interface AuthoredNode {
   number: number;
   title: string;
   url: string;
+  /** The PR's state now. Search can still list a PR as open after it closed. */
+  state?: "OPEN" | "CLOSED" | "MERGED";
   isDraft: boolean;
   createdAt: string;
   updatedAt: string;
@@ -106,6 +108,8 @@ export async function findAuthored(port: GitHubPort, repo: string): Promise<Auth
       const pr = node as AuthoredNode;
       // Search matches case-insensitively; a renamed repo can still match by its old name.
       if (pr.repository.nameWithOwner.toLowerCase() !== repo.toLowerCase()) continue;
+      // GitHub's search index lags: it can list a closed or merged PR as open.
+      if (pr.state && pr.state !== "OPEN") continue;
       found.set(pr.number, toAuthoredPr(pr));
     }
     if (!page.search.pageInfo.hasNextPage) break;

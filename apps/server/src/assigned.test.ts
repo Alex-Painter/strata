@@ -378,6 +378,21 @@ describe("the assignment search", () => {
     expect(shape(await list())).toEqual([["acme/app#4", "assigned", [[4, false]], false]]);
   });
 
+  it("stops waiting on you once the PR closes, even while search still lists it", async () => {
+    demo.github.requests = { 4: { assignees: ["alex"] } };
+    const { assigned, list } = setup();
+    await assigned.search(USER);
+    const pr4 = demo.github.prs.find((p) => p.number === 4);
+    if (!pr4) throw new Error("The demo repo has no #4.");
+    pr4.state = "CLOSED";
+    demo.github.staleSearch = new Set([4]);
+    // The list reads #4's status again before the next search runs.
+    expect(shape(await list())).toEqual([["acme/app#4", "assigned", [[4, true]], false]]);
+    // The search reads #4's state too, so it no longer counts it.
+    await assigned.search(USER);
+    expect(shape(await list())).toEqual([["acme/app#4", "assigned", [[4, false]], false]]);
+  });
+
   it("joins a Change typed in by hand, which stays yours", async () => {
     demo.github.requests = { 3: { assignees: ["alex"] } };
     const { app, assigned, list, runs, runCount } = setup();

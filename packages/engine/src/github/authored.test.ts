@@ -72,6 +72,23 @@ describe("findAuthored", () => {
     expect(prs.find((p) => p.number === 8)?.merge?.state).toBe("clean");
   });
 
+  it("leaves out a PR that search still lists as open after it closed or merged", async () => {
+    const github = fakeGitHub(
+      "acme/app",
+      [
+        prNode(1, oid(1), { author: { login: "alex" } }),
+        prNode(2, oid(2), { author: { login: "alex" }, state: "CLOSED" }),
+        prNode(3, oid(3), { author: { login: "alex" }, state: "MERGED" }),
+      ],
+      { viewer: "alex" },
+    );
+    github.staleSearch = new Set([2, 3]);
+
+    const found = await findAuthored(github, "acme/app");
+
+    expect(found.prs.map((pr) => pr.number)).toEqual([1]);
+  });
+
   it("returns no PRs when you opened none", async () => {
     const github = fakeGitHub("acme/app", [prNode(1, oid(1))], { viewer: "alex" });
     expect((await findAuthored(github, "acme/app")).prs).toEqual([]);

@@ -26,7 +26,8 @@
  * with { to, body } answers a comment that Strata sent.
  *
  * POST /pr/<n> with { state?, isDraft?, reviewDecision? } changes a PR as if
- * someone did it on GitHub, for live updates.
+ * someone did it on GitHub, for live updates. A PR it closes or merges stays
+ * in the open-PR searches, as GitHub's lagging search index does.
  */
 import { createServer } from "node:http";
 import { demoRepo, prNode, StackRepo } from "@strata/engine/testing";
@@ -625,6 +626,8 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (state !== undefined) pr.state = state;
+    // As GitHub's search index does for a while, keep listing it as open.
+    if (state !== undefined && state !== "OPEN") demo.github.staleSearch.add(pr.number);
     if (isDraft !== undefined) pr.isDraft = isDraft;
     if (reviewDecision !== undefined) pr.reviewDecision = reviewDecision;
     pr.updatedAt = new Date().toISOString();

@@ -193,7 +193,14 @@ export function summarize(db: Db, row: ChangeRow): ChangeSummary {
     origin: row.origin,
     yours,
     // Once every open PR is approved, by anyone, nothing is left for you to do.
-    waiting: yours.some((pr) => pr.active && waitsOnYou(pr.reasons)) && !allApproved(prs),
+    // A PR that closed or merged waits on nobody, even before the next search notices.
+    waiting:
+      yours.some(
+        (pr) =>
+          pr.active &&
+          waitsOnYou(pr.reasons) &&
+          (prs.find((p) => p.number === pr.number)?.state ?? "open") === "open",
+      ) && !allApproved(prs),
     rootPr: row.rootPr,
     tipPr: row.tipPr,
     prs,

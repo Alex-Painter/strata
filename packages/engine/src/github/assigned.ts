@@ -23,7 +23,7 @@ query StrataAssigned($q: String!, $cursor: String) {
     nodes {
       __typename
       ... on PullRequest {
-        number title url updatedAt headRefOid
+        number title url state updatedAt headRefOid
         repository { nameWithOwner }
         assignees(first: 50) { nodes { login } }
         reviewRequests(first: 50) {
@@ -52,6 +52,8 @@ export interface AssignedNode {
   number: number;
   title: string;
   url: string;
+  /** The PR's state now. Search can still list a PR as open after it closed. */
+  state?: "OPEN" | "CLOSED" | "MERGED";
   updatedAt: string;
   headRefOid: string;
   repository: { nameWithOwner: string };
@@ -96,6 +98,8 @@ export async function findAssigned(port: GitHubPort, repo: string): Promise<Assi
         const pr = node as AssignedNode;
         // Search matches case-insensitively; a renamed repo can still match by its old name.
         if (pr.repository.nameWithOwner.toLowerCase() !== repo.toLowerCase()) continue;
+        // GitHub's search index lags: it can list a closed or merged PR as open.
+        if (pr.state && pr.state !== "OPEN") continue;
         const entry = found.get(pr.number) ?? { node: pr, kinds: new Set() };
         entry.kinds.add(kind);
         found.set(pr.number, entry);

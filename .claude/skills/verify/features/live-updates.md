@@ -24,6 +24,6 @@ Preconditions:
 
 ## Gotchas
 
-- `POST $F/pr/<n>` takes `{ state?, isDraft?, reviewDecision? }` and changes only the fixture's memory. `#11` starts as a draft, so setting `isDraft: true` first changes nothing and sends no event.
+- `POST $F/pr/<n>` takes `{ state?, isDraft?, reviewDecision? }` and changes only the fixture's memory. A PR it closes or merges stays in the fixture's open-PR searches, as GitHub's search index does for a while; Strata must still leave it out. `curl -X POST $F/pr/15 -d '{"state":"CLOSED"}'`, then reload `URL/yours`: `Rename the nightly forecast job` is gone. `#11` starts as a draft, so setting `isDraft: true` first changes nothing and sends no event.
 - The wait is up to 20 s (the watcher's tick), or up to 2 minutes when the change only shows through the assignment search.
 - The home page also polls every 30 s, so a change that shows after 25 s or more may come from the poll, not the stream. Check the stream with curl to tell them apart.

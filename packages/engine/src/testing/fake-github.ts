@@ -109,6 +109,11 @@ export interface FakeGitHub extends GitHubPort {
   mergeable: Record<number, "MERGEABLE" | "CONFLICTING" | "UNKNOWN">;
   /** An error GitHub gives for a merge of the PR, such as a branch rule. */
   refuseMerge: Record<number, string>;
+  /**
+   * PRs that GitHub's search index still lists as open after they closed or
+   * merged, as it does for a while (and sometimes for days).
+   */
+  staleSearch: Set<number>;
   /** GitHub's `mergeStateStatus` by PR number; CLEAN when not given. */
   mergeState: Record<number, NonNullable<AuthoredNode["mergeStateStatus"]>>;
   /** Check names the base branch's rules require. */
@@ -186,6 +191,7 @@ export function fakeGitHub(
     refuseApproval: {},
     mergeable: {},
     refuseMerge: {},
+    staleSearch: new Set(),
     mergeState: {},
     requiredChecks: [],
     checkRuns: {},
@@ -702,7 +708,8 @@ function searchMatches(fake: FakeGitHub, repo: string, q: string): PrNode[] {
     const asks = fake.requests[pr.number] ?? {};
     const has = (list: string[] | undefined) => (list ?? []).some((l) => l.toLowerCase() === me);
     if (!terms.includes(`repo:${repo.toLowerCase()}`)) return false;
-    if (terms.includes("is:open") && pr.state !== "OPEN") return false;
+    if (terms.includes("is:open") && pr.state !== "OPEN" && !fake.staleSearch.has(pr.number))
+      return false;
     if (terms.includes(`-author:${me}`) && pr.author?.login.toLowerCase() === me) return false;
     if (terms.includes(`author:${me}`) && pr.author?.login.toLowerCase() !== me) return false;
     if (terms.includes(`assignee:${me}`) && !has(asks.assignees)) return false;
@@ -733,6 +740,7 @@ function authoredSearch(
     number: pr.number,
     title: pr.title,
     url: pr.url,
+    state: pr.state,
     isDraft: pr.isDraft,
     createdAt: pr.createdAt,
     updatedAt: pr.updatedAt,
@@ -784,6 +792,7 @@ function search(
       number: pr.number,
       title: pr.title,
       url: pr.url,
+      state: pr.state,
       updatedAt: pr.updatedAt,
       headRefOid: pr.headRefOid,
       repository: { nameWithOwner: repo },
