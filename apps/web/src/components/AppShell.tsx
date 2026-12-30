@@ -157,7 +157,8 @@ export function HomeNav({
   page = "review",
 }: {
   current: string | null;
-  page?: "review" | "yours" | "reviewed" | "process" | "usage" | "settings";
+  /** Null while the page does not know yet, such as a Change still loading: nothing is marked. */
+  page?: "review" | "yours" | "reviewed" | "process" | "usage" | "settings" | null;
 }) {
   const changes = useQuery({ queryKey: ["changes"], queryFn: api.changes });
   const rail = useRail();

@@ -62,6 +62,7 @@ export function Workspace({
   prs = [],
   repo,
   pageNav = null,
+  home = { label: "Changes", href: "/" },
   changeId = null,
   approvals,
 }: {
@@ -71,6 +72,8 @@ export function Workspace({
   yours?: YourPr[];
   /** The app's own page links, for the sidebar. */
   pageNav?: ReactNode;
+  /** The list the breadcrumb goes back to; "Changes" (To review) when left out. */
+  home?: { label: string; href: string } | undefined;
   /** The Change's id on the server, which chat needs. Null on the CLI's page. */
   changeId?: string | null;
   /** The path's PRs as the last assignment search saw them; fresher than the report's. */
@@ -397,7 +400,7 @@ export function Workspace({
       navLabel="Strata"
       top={
         <>
-          <Breadcrumb items={[...(me ? [{ label: "Changes", href: "/" }] : []), { label: name }]} />
+          <Breadcrumb items={[...(me ? [home] : []), { label: name }]} />
           <span
             className="pill status ml-1.5 gap-1.5"
             title={report?.verdict?.headline ?? "No verdict yet."}

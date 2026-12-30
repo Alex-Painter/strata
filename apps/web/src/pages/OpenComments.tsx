@@ -22,6 +22,8 @@ export interface RowComments {
   loading: number[];
   /** Why some comments have no level. */
   notes: string[];
+  /** Why they could not be read at all. */
+  error: string | null;
 }
 
 function Square({ color, dashed = false }: { color: string; dashed?: boolean }) {
@@ -179,7 +181,18 @@ export function CommentPanel({
   width: number;
   className?: string;
 }) {
-  const { list, loading, notes } = comments;
+  const { list, loading, notes, error } = comments;
+  if (error) {
+    return (
+      <p
+        role="alert"
+        className={`m-0 self-start rounded-lg border border-line bg-raised px-3.5 py-2.5 text-[12.5px] text-del ${className}`}
+        style={{ width }}
+      >
+        Could not read the open comments: {error}
+      </p>
+    );
+  }
   if (list.length === 0 && loading.length === 0) return null;
   const sorted = byLevel(list);
   const unsorted = list.some((c) => !c.level);

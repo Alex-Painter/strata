@@ -25,7 +25,7 @@ import { Link, useLocation } from "wouter";
 import { AppShell, Breadcrumb, HomeNav } from "../components/AppShell";
 import { Icon } from "../components/Icon";
 import { Info } from "../components/Info";
-import { api, isPending, pollStacks } from "../lib/api";
+import { api, HttpError, isPending, pollStacks } from "../lib/api";
 import { ago, countPrs, formatDateTime, yoursLabel } from "../lib/format";
 import { prUrl } from "../lib/github";
 import { prefetchHref, usePrefetchAhead } from "../lib/prefetch";
@@ -156,6 +156,7 @@ export function YoursPage({ me }: { me: MeResponse }) {
   const commentsOf = (i: number): YourComments => ({
     asked: withThreads[i] ?? [],
     data: openComments[i]?.data ?? null,
+    error: commentsError(openComments[i]?.error ?? null),
   });
   const yours = repos.map((repo, i) => {
     const stacksData = stackLists[i]?.data;
@@ -441,10 +442,20 @@ const GROUPS: { id: MergeGroup; label: string; info: string }[] = [
   { id: "draft", label: "Draft", info: "Stacks where every one of your open PRs is a draft." },
 ];
 
+/** A 404 means the server is older than the page: it needs a restart. */
+function commentsError(error: Error | null): string | null {
+  if (!error) return null;
+  if (error instanceof HttpError && error.status === 404)
+    return "this server is older than the page. Restart Strata.";
+  return error.message;
+}
+
 /** The open comments asked for in one repo, and the answer once it comes. */
 interface YourComments {
   asked: number[];
   data: OpenCommentsResponse | null;
+  /** Why they could not be read; the rows say so instead of loading for ever. */
+  error: string | null;
 }
 
 /** The row's share of its repo's open comments: only its own PRs. */
@@ -454,13 +465,24 @@ function rowComments(row: Row, found: YourComments | undefined): RowComments | u
   const asked = found.asked.filter((n) => numbers.has(n));
   if (asked.length === 0) return undefined;
   const list = (found.data?.comments ?? []).filter((c) => numbers.has(c.pr));
-  return { list, loading: found.data ? [] : asked, notes: found.data?.notes ?? [] };
+  return {
+    list,
+    loading: found.data || found.error ? [] : asked,
+    notes: found.data?.notes ?? [],
+    error: found.data ? null : found.error,
+  };
 }
 
 /** The row's "N open threads from X" counts people's threads only, once they are read. */
 function peopleCount(row: Row): Row {
   // A stack's status is about one of its PRs; the count is left as GitHub gives it.
-  if (!row.status || !row.comments || row.comments.loading.length > 0 || row.prs.length > 1)
+  if (
+    !row.status ||
+    !row.comments ||
+    row.comments.error ||
+    row.comments.loading.length > 0 ||
+    row.prs.length > 1
+  )
     return row;
   const label = withPeopleCount(row.status.label, row.comments.list.length);
   return label === row.status.label ? row : { ...row, status: { ...row.status, label } };

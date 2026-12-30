@@ -7,6 +7,7 @@ export * from "./chat.js";
 export * from "./context.js";
 export * from "./diagram.js";
 export * from "./findings.js";
+export * from "./home.js";
 export * from "./ids.js";
 export * from "./input.js";
 export * from "./intent.js";

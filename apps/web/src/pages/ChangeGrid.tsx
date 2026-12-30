@@ -356,7 +356,7 @@ function LaneBox({ row, pr }: { row: Row; pr: PathPr }) {
   const author = pr.author && !(row.mineKind === "yours" && mine) ? pr.author : null;
   // Once read, this PR's open comments from people, by level.
   const open =
-    row.comments && !row.comments.loading.includes(pr.number)
+    row.comments && !row.comments.error && !row.comments.loading.includes(pr.number)
       ? row.comments.list.filter((c) => c.pr === pr.number)
       : null;
   const hasOpen = open && open.length > 0 ? open : null;

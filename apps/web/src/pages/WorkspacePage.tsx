@@ -2,6 +2,7 @@ import {
   type ApproveResult,
   type ChangeDetail,
   type ChangeReport,
+  changeHome,
   LAYER_IDS,
   type LayerId,
   type MeResponse,
@@ -110,6 +111,8 @@ function ServerWorkspace({ me }: { me: MeResponse }) {
     );
   }
   const data: ChangeDetail | undefined = detail.data;
+  // Your own PRs' Change sits under Your PRs, in the sidebar and the breadcrumb.
+  const home = data ? changeHome(data.change, me.login) : null;
   return (
     <Workspace
       me={me}
@@ -117,7 +120,8 @@ function ServerWorkspace({ me }: { me: MeResponse }) {
       yours={data?.change.yours ?? []}
       prs={data?.change.prs ?? []}
       repo={data?.change.repo}
-      pageNav={<HomeNav current={null} />}
+      pageNav={<HomeNav current={null} page={home} />}
+      home={home === "yours" ? { label: "Your PRs", href: "/yours" } : undefined}
       changeId={id}
       report={data?.report ?? null}
       run={{
