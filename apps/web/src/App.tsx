@@ -6,6 +6,7 @@ import { usePrefetchPages } from "./lib/prefetch";
 import { readStaticReport } from "./lib/static-report";
 import { ChangesPage, YoursPage } from "./pages/ChangesPage";
 import { ReviewedPage } from "./pages/ReviewedPage";
+import { ReviewProcessPage } from "./pages/ReviewProcessPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SignInPage } from "./pages/SignInPage";
 import { StacksPage } from "./pages/StacksPage";
@@ -41,6 +42,7 @@ function ServerApp() {
       <Route path="/yours">{() => <YoursPage me={me.data} />}</Route>
       <Route path="/reviewed">{() => <ReviewedPage me={me.data} />}</Route>
       <Route path="/settings">{() => <SettingsPage me={me.data} />}</Route>
+      <Route path="/review-process">{() => <ReviewProcessPage me={me.data} />}</Route>
       <Route path="/usage">{() => <UsagePage me={me.data} />}</Route>
       <Route path="/repos/:owner/:name">{() => <StacksPage me={me.data} />}</Route>
       {/* A new id is a new page, so a path picked on the old one stops asking. */}

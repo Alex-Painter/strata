@@ -2,8 +2,8 @@ import { CITATION_PATTERN } from "@strata/core/model";
 import type { ReactNode } from "react";
 
 /**
- * A small Markdown renderer for Claude's answers: paragraphs, bullet and
- * numbered lists, fenced code, `code`, **bold**, and citations such as
+ * A small Markdown renderer for Claude's answers and skills: headings,
+ * paragraphs, bullet and numbered lists, fenced code, `code`, **bold**, and citations such as
  * [hunk_0123456789abcdef], which become buttons. No HTML is ever injected.
  */
 export function Markdown({
@@ -28,6 +28,7 @@ interface Cite {
 
 type Block =
   | { kind: "p"; text: string }
+  | { kind: "h"; level: number; text: string }
   | { kind: "ul" | "ol"; items: string[] }
   | { kind: "code"; text: string };
 
@@ -50,6 +51,12 @@ function blocks(text: string): Block[] {
       out.push({ kind: "code", text: code.join("\n") });
       continue;
     }
+    const heading = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (heading) {
+      flush();
+      out.push({ kind: "h", level: heading[1]?.length ?? 1, text: heading[2] ?? "" });
+      continue;
+    }
     const bullet = /^\s*[-*]\s+(.*)$/.exec(line);
     const numbered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
     const item = bullet ?? numbered;
@@ -69,11 +76,10 @@ function blocks(text: string): Block[] {
         para.length === 0 &&
         /^\s+\S/.test(line) &&
         last &&
-        last.kind !== "p" &&
-        last.kind !== "code"
+        (last.kind === "ul" || last.kind === "ol")
       ) {
         last.items[last.items.length - 1] += ` ${line.trim()}`;
-      } else para.push(line.replace(/^#+\s+/, ""));
+      } else para.push(line);
     }
   }
   flush();
@@ -84,6 +90,21 @@ function render(block: Block, key: number, cite: Cite): ReactNode {
   switch (block.kind) {
     case "p":
       return <p key={key}>{inline(block.text, cite)}</p>;
+    case "h":
+      // Under the page's own headings: a skill's # is an h3 here.
+      return block.level <= 1 ? (
+        <h3 key={key} className="md-h md-h1">
+          {inline(block.text, cite)}
+        </h3>
+      ) : block.level === 2 ? (
+        <h4 key={key} className="md-h md-h2">
+          {inline(block.text, cite)}
+        </h4>
+      ) : (
+        <h5 key={key} className="md-h md-h3">
+          {inline(block.text, cite)}
+        </h5>
+      );
     case "code":
       return (
         <pre key={key}>
@@ -105,7 +126,10 @@ function render(block: Block, key: number, cite: Cite): ReactNode {
   }
 }
 
-const INLINE = new RegExp(`(\`[^\`]+\`)|(\\*\\*[^*]+\\*\\*)|${CITATION_PATTERN.source}`, "g");
+const INLINE = new RegExp(
+  `(\`[^\`]+\`)|(\\*\\*[^*]+\\*\\*)|${CITATION_PATTERN.source}|\\[([^\\]]+)\\]\\(([^)\\s]+)\\)`,
+  "g",
+);
 
 function inline(text: string, { onCite, citeLabel }: Cite): ReactNode[] {
   const out: ReactNode[] = [];
@@ -113,9 +137,20 @@ function inline(text: string, { onCite, citeLabel }: Cite): ReactNode[] {
   for (const match of text.matchAll(INLINE)) {
     const start = match.index ?? 0;
     if (start > at) out.push(text.slice(at, start));
-    const [whole, code, bold, id] = match;
+    const [whole, code, bold, id, label, href] = match;
     if (code) out.push(<code key={start}>{code.slice(1, -1)}</code>);
-    else if (bold) out.push(<strong key={start}>{bold.slice(2, -2)}</strong>);
+    else if (label !== undefined) {
+      // Only web links open; a link within the page or to a file stays its words.
+      out.push(
+        href && /^https?:\/\//.test(href) ? (
+          <a key={start} className="lnk" href={href} target="_blank" rel="noreferrer">
+            {label}
+          </a>
+        ) : (
+          label
+        ),
+      );
+    } else if (bold) out.push(<strong key={start}>{bold.slice(2, -2)}</strong>);
     else if (id) {
       out.push(
         <button

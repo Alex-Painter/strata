@@ -26,8 +26,13 @@ import type {
   RepoSettingsResponse,
   ReviewComment,
   ReviewFinding,
+  ReviewProcessResponse,
   ReviewRunsResponse,
+  RuleId,
   RunInfo,
+  SaveSkillRequest,
+  SaveSkillResponse,
+  SkillId,
   StacksResponse,
   SubmitReviewRequest,
   SubmitReviewResponse,
@@ -38,6 +43,8 @@ export class HttpError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    /** The error's JSON body, for answers that carry more than a message. */
+    public readonly body: unknown = null,
   ) {
     super(message);
     this.name = "HttpError";
@@ -55,7 +62,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as ApiError | null;
-    throw new HttpError(res.status, body?.error ?? `${res.status} ${res.statusText}`);
+    throw new HttpError(res.status, body?.error ?? `${res.status} ${res.statusText}`, body);
   }
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
@@ -219,6 +226,21 @@ export const api = {
     request<FileResponse>(
       `/api/changes/${encodeURIComponent(changeId)}/file?path=${encodeURIComponent(path)}&rev=${encodeURIComponent(revision)}`,
     ),
+  /** The review skills from the skills repo, and Strata's rules round them. */
+  reviewProcess: () => request<ReviewProcessResponse>("/api/review-process"),
+  /** Commits a skill to the skills repo as the signed-in user. A 409 means it changed on GitHub. */
+  saveSkill: (id: SkillId, body: SaveSkillRequest) =>
+    request<SaveSkillResponse>(`/api/review-process/skills/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  saveRule: (id: RuleId, text: string) =>
+    request<{ ok: true }>(`/api/review-process/rules/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ text }),
+    }),
+  resetRule: (id: RuleId) =>
+    request<{ ok: true }>(`/api/review-process/rules/${id}`, { method: "DELETE" }),
   /** What Strata sent to Claude in the last `days` days, and what it cost. */
   usage: (days: number) => request<UsageResponse>(`/api/usage?days=${days}`),
   ask,

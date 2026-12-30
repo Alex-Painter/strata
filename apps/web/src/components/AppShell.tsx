@@ -157,7 +157,7 @@ export function HomeNav({
   page = "review",
 }: {
   current: string | null;
-  page?: "review" | "yours" | "reviewed" | "usage" | "settings";
+  page?: "review" | "yours" | "reviewed" | "process" | "usage" | "settings";
 }) {
   const changes = useQuery({ queryKey: ["changes"], queryFn: api.changes });
   const rail = useRail();
@@ -193,6 +193,15 @@ export function HomeNav({
       >
         <Icon name="check" />
         <span className="nl">Reviewed</span>
+      </Link>
+      <Link
+        href="/review-process"
+        className="nrow"
+        title={tip("Review process")}
+        aria-current={page === "process" ? "page" : undefined}
+      >
+        <Icon name="doc" />
+        <span className="nl">Review process</span>
       </Link>
       <Link
         href="/usage"

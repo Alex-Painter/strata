@@ -3,6 +3,7 @@ import {
   FINDING_STATUS,
   FINDING_VERDICT,
   isLive,
+  type MethodUsed,
   PR_REVIEW_VERDICT,
   placeLabel,
   prReviewVerdict,
@@ -19,6 +20,7 @@ import {
 } from "@strata/core/model";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useContext, useEffect, useState } from "react";
+import { Link } from "wouter";
 import { EvidenceContext } from "../components/Claims";
 import { HunkCard } from "../components/Diff";
 import { Icon } from "../components/Icon";
@@ -176,6 +178,18 @@ export function StackReview({
           <span className="text-[13px] text-muted">
             {plural(findings.filter(isLive).length, "open finding")} · round {round.number}{" "}
             {ago(round.checkedAt ?? round.createdAt)}
+            {round.method && (
+              <>
+                {" · "}
+                <Link
+                  href="/review-process"
+                  className="lnk"
+                  title="The skills and rules this round was reviewed with"
+                >
+                  {methodLabel(round.method)}
+                </Link>
+              </>
+            )}
           </span>
         )}
         <span className="flex-1" />
@@ -691,4 +705,15 @@ function FindingCard({
       </div>
     </li>
   );
+}
+
+/** Names the method skill and its commit, such as "al-pr-review 7e353fd". */
+export function methodLabel(method: MethodUsed): string {
+  const review = method.skills.review;
+  const name = review.path.split("/").slice(-2, -1)[0] || review.path;
+  const at =
+    review.source === "built-in"
+      ? "Strata's own method"
+      : `${name}${review.commit ? ` ${review.commit.slice(0, 7)}` : ""}`;
+  return method.editedRules.length > 0 ? `${at}, edited rules` : at;
 }

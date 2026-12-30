@@ -74,6 +74,7 @@ const round = (findings: ReviewFinding[], values: Partial<ReviewRound> = {}): Re
   findings,
   createdAt: "2026-12-23T10:00:00Z",
   checkedAt: null,
+  method: null,
   ...values,
 });
 const approvals = (state: ApprovalState, liveHead = HEAD): ApprovalsView => ({
