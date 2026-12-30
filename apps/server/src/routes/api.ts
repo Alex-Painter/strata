@@ -32,6 +32,7 @@ import { LiveHub } from "../live.js";
 import type { AppDeps, AppEnv } from "../types.js";
 import { changeRoutes } from "./changes.js";
 import { chatRoutes } from "./chat.js";
+import { reviewProcessRoutes } from "./review-process.js";
 import { usageRoutes } from "./usage.js";
 
 /** A comment line this often keeps proxies from closing a quiet stream. */
@@ -188,6 +189,7 @@ export function apiRoutes(given: AppDeps) {
   app.route("/", changeRoutes(deps));
   app.route("/", chatRoutes(deps));
   app.route("/", usageRoutes(deps));
+  app.route("/", reviewProcessRoutes(deps));
 
   const notYet = (c: Context) =>
     c.json({ error: "Not available at this time (milestone 1)." }, 501);

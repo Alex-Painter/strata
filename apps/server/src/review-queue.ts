@@ -11,14 +11,23 @@ import {
   type FindingLens,
   isLive,
   type LeftOut,
+  type MethodUsed,
+  methodUsed,
   type ReviewFinding,
+  type ReviewMethod,
   type ReviewRound,
   type ReviewRunsResponse,
   type ReviewSummary,
   type SkippedPr,
   startsTicked,
 } from "@strata/core/model";
-import type { Engine, PreviousReview, ReviewOutcome, ReviewSeen } from "@strata/engine";
+import {
+  DEFAULT_RULES,
+  type Engine,
+  type PreviousReview,
+  type ReviewOutcome,
+  type ReviewSeen,
+} from "@strata/engine";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { newId } from "./auth/crypto.js";
 import type { Db } from "./db/client.js";
@@ -31,6 +40,7 @@ import {
   reviewFindings,
   reviewRounds,
 } from "./db/schema.js";
+import type { ReviewProcess } from "./review-process.js";
 
 type Tx = Pick<Db, "select" | "insert" | "update" | "delete">;
 
@@ -42,6 +52,8 @@ export class ReviewQueue {
     /** The engine for the Change's owner, with their GitHub token. */
     private readonly engineFor: (ownerId: string) => Engine,
     private readonly now: () => Date = () => new Date(),
+    /** The skills and rules to review with; Strata's built-in method when not given. */
+    private readonly process?: ReviewProcess,
   ) {
     this.db
       .update(reviewRounds)
@@ -128,7 +140,14 @@ export class ReviewQueue {
       this.db.update(reviewRounds).set(fields).where(eq(reviewRounds.id, id)).run();
     try {
       const last = latestRound(this.db, change.id);
-      const outcome = await this.engineFor(change.ownerId).reviewChange({
+      const engine = this.engineFor(change.ownerId);
+      let method: ReviewMethod | undefined;
+      if (this.process) {
+        update({ progress: "Reading the review skills" });
+        ({ method } = await this.process.method(engine));
+      }
+      const outcome = await engine.reviewChange({
+        ...(method ? { method } : {}),
         report,
         skip,
         round: number,
@@ -164,6 +183,7 @@ export class ReviewQueue {
             leftOut: JSON.stringify(outcome.leftOut),
             notes: JSON.stringify(outcome.notes),
             changed: outcome.changed,
+            method: method ? JSON.stringify(methodUsed(method, DEFAULT_RULES)) : null,
             finishedAt: at,
           })
           .where(eq(reviewRounds.id, id))
@@ -383,6 +403,7 @@ function roundOf(db: Db, row: ReviewRoundRow): ReviewRound {
     findings: findingRows(db, row.id).map((f) => findingOf(f, comments.get(f.id))),
     createdAt: row.createdAt.toISOString(),
     checkedAt: row.checkedAt?.toISOString() ?? null,
+    method: row.method ? (JSON.parse(row.method) as MethodUsed) : null,
   };
 }
 

@@ -21,13 +21,21 @@ import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { type ChangeRow, changes, prComments, reviewFindings, reviewRounds } from "../db/schema.js";
 import { latestReport, ownedChange, readPathOf } from "../path-state.js";
+import { ReviewProcess } from "../review-process.js";
 import { commentFrom, findingOf, latestRound, ReviewQueue, reviewRuns } from "../review-queue.js";
 import { latestRun } from "../runs.js";
 import type { AppDeps, AppEnv } from "../types.js";
 
 export function reviewRunRoutes(deps: AppDeps) {
   const { db } = deps;
-  const reviews = deps.reviews ?? new ReviewQueue(db, deps.engineFor);
+  const reviews =
+    deps.reviews ??
+    new ReviewQueue(
+      db,
+      deps.engineFor,
+      undefined,
+      deps.reviewProcess ?? new ReviewProcess(deps.config.dataDir),
+    );
   const app = new Hono<AppEnv>();
 
   app.get("/changes/:id/review-runs", (c) => {

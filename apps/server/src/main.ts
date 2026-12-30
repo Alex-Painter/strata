@@ -12,6 +12,7 @@ import { openDatabase } from "./db/client.js";
 import { engineFactory } from "./engines.js";
 import { LiveHub, LiveWatcher } from "./live.js";
 import { PrStatusRefresher } from "./pr-status.js";
+import { ReviewProcess } from "./review-process.js";
 import { ReviewQueue } from "./review-queue.js";
 import { RunQueue } from "./runs.js";
 
@@ -43,7 +44,8 @@ backfillTitles(db);
 const claude = claudeChoice(config);
 const engineFor = engineFactory(config, db, {}, claude);
 const runs = new RunQueue(db, engineFor);
-const reviews = new ReviewQueue(db, engineFor);
+const reviewProcess = new ReviewProcess(config.dataDir);
+const reviews = new ReviewQueue(db, engineFor, undefined, reviewProcess);
 const assigned = new AssignedSearch(db, engineFor, runs, config.assignedRepos);
 // Live updates: while a tab is open, its Changes' GitHub status is read again
 // every 20 s and the tab is told when something changed.
@@ -63,6 +65,7 @@ const app = createApp({
   engineFor,
   runs,
   reviews,
+  reviewProcess,
   assigned,
   claude,
   live,

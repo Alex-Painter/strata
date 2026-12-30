@@ -31,6 +31,7 @@
 import { createServer } from "node:http";
 import { demoRepo, prNode, StackRepo } from "@strata/engine/testing";
 import { fixtureChat, fixtureClaude, fixtureReview, sseOf } from "./fixture-claude.js";
+import { fixtureSkills } from "./fixture-skills.js";
 
 const remote = await StackRepo.create();
 const demo = await demoRepo(remote);
@@ -440,6 +441,8 @@ demo.github.mergeState[17] = "BLOCKED";
 demo.github.requiredChecks = ["CI success"];
 demo.github.checkRuns[17] = [{ name: "build", conclusion: "SUCCESS" }];
 // A merge through the fake squashes the branch onto main, as GitHub does.
+// The reviewer's skills repo, for the Review process page.
+demo.github.skillRepos["Alex-Painter/skills"] = fixtureSkills();
 demo.github.onMerge = (pr, trunk) => remote.squashMerge(pr.headRefName, trunk);
 
 // What GitHub lists for the verify bot, for the assignment search (strata-verify

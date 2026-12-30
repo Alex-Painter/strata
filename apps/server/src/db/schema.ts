@@ -258,6 +258,8 @@ export const reviewRounds = sqliteTable(
     finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
     /** The last time a run found nothing new since this round. */
     checkedAt: integer("checked_at", { mode: "timestamp_ms" }),
+    /** MethodUsed as JSON: the skills and rules the round was reviewed with. */
+    method: text("method"),
   },
   (table) => [index("review_rounds_change_idx").on(table.changeId)],
 );

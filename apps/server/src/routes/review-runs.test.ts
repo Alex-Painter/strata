@@ -25,6 +25,7 @@ import { openDatabase } from "../db/client.js";
 import { changes, reviewRounds } from "../db/schema.js";
 import { engineFactory } from "../engines.js";
 import { Jobs } from "../jobs.js";
+import { ReviewProcess } from "../review-process.js";
 import { ReviewQueue } from "../review-queue.js";
 import { RunQueue } from "../runs.js";
 
@@ -49,7 +50,10 @@ afterEach(async () => {
 type Reviewer = (request: ReviewChangeRequest) => ReviewOutcome | Promise<ReviewOutcome>;
 
 /** The demo chain #1 (merged) → #2 → #3, analysed, with a stand-in for the engine's review. */
-async function setup(reviewer: Reviewer, options: { allowed?: boolean } = {}) {
+async function setup(
+  reviewer: Reviewer,
+  options: { allowed?: boolean; process?: ReviewProcess } = {},
+) {
   const config = loadConfig({
     NODE_ENV: "test",
     DEV_AUTH_BYPASS: "1",
@@ -74,7 +78,7 @@ async function setup(reviewer: Reviewer, options: { allowed?: boolean } = {}) {
     },
   });
   const runs = new RunQueue(db, engineFor);
-  const reviews = new ReviewQueue(db, engineFor);
+  const reviews = new ReviewQueue(db, engineFor, undefined, options.process);
   const assigned = new AssignedSearch(db, engineFor, runs, []);
   closers.push(async () => {
     await runs.idle();
@@ -247,6 +251,29 @@ describe("review runs", () => {
     ]);
     // The list also keeps each PR's head, to tell when a review is out of date.
     expect(listed?.prs.find((pr) => pr.number === 3)?.headOid).toBe(demo.heads[3]);
+  });
+
+  it("reviews with the skills from the skills repo, and keeps which ones on the round", async () => {
+    demo.github.skillRepos["Alex-Painter/skills"] = {
+      branch: "main",
+      head: "h0",
+      files: { "al-pr-review/SKILL.md": "---\nname: al-pr-review\n---\nMethod." },
+      commits: [{ oid: "c1", headline: "add", paths: ["al-pr-review/SKILL.md"] }],
+    };
+    const process = new ReviewProcess(dataDir);
+    await process.setRule("names", "No names.");
+    const { run, asked } = await setup(firstRound, { process });
+    const { latest } = await run();
+    expect(asked[0]?.method?.skills.review).toMatchObject({
+      text: "---\nname: al-pr-review\n---\nMethod.",
+      source: "repo",
+    });
+    expect(asked[0]?.method?.skills.bugs.source).toBe("built-in");
+    expect(asked[0]?.method?.rules.names).toBe("No names.");
+    expect(latest?.method).toMatchObject({
+      skills: { review: { path: "al-pr-review/SKILL.md", commit: "c1", source: "repo" } },
+      editedRules: ["names"],
+    });
   });
 
   it("saves a round, and ticks only the technical Fix now findings", async () => {
